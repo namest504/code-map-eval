@@ -1,0 +1,235 @@
+diff --git a/django/template/backends/django.py b/django/template/backends/django.py
+index cf6874c408..51e1302845 100644
+--- a/django/template/backends/django.py
++++ b/django/template/backends/django.py
+@@ -20,6 +20,7 @@ class DjangoTemplates(BaseEngine):
+         params = params.copy()
+         options = params.pop("OPTIONS").copy()
+         options.setdefault("autoescape", True)
++        options.setdefault("allow_multiline_tags", True)
+         options.setdefault("debug", settings.DEBUG)
+         options.setdefault("file_charset", "utf-8")
+         libraries = options.get("libraries", {})
+diff --git a/django/template/base.py b/django/template/base.py
+index fe19a91c31..628aaeaf30 100644
+--- a/django/template/base.py
++++ b/django/template/base.py
+@@ -91,6 +91,8 @@ UNKNOWN_SOURCE = "<unknown source>"
+ # entire tag, including start/end delimiters. Using re.compile() is faster
+ # than instantiating SimpleLazyObject with _lazy_re_compile().
+ tag_re = re.compile(r"({%[\s\S]*?%}|{{.*?}}|{#.*?#})")
++# RemovedInDjango2029Warning.
++tag_re_legacy = re.compile(r"({%.*?%}|{{.*?}}|{#.*?#})")
+ 
+ logger = logging.getLogger("django.template")
+ 
+@@ -184,9 +186,19 @@ class Template:
+         template source.
+         """
+         if self.engine.debug:
+-            lexer = DebugLexer(self.source)
++            # RemovedInDjango2029Warning: When the deprecation ends, replace:
++            # lexer = DebugLexer(self.source)
++            lexer = DebugLexer(
++                self.source,
++                allow_multiline_tags=self.engine.allow_multiline_tags,
++            )
+         else:
+-            lexer = Lexer(self.source)
++            # RemovedInDjango2029Warning: When the deprecation ends, replace:
++            # lexer = Lexer(self.source)
++            lexer = Lexer(
++                self.source,
++                allow_multiline_tags=self.engine.allow_multiline_tags,
++            )
+ 
+         tokens = lexer.tokenize()
+         parser = Parser(
+@@ -433,8 +445,13 @@ class Lexer:
+         % (re.escape(BLOCK_TAG_START), re.escape(BLOCK_TAG_END))
+     )
+ 
+-    def __init__(self, template_string):
++    # RemovedInDjango2029Warning: When the deprecation ends, replace with:
++    # def __init__(self, template_string):
++    def __init__(self, template_string, allow_multiline_tags=True):
+         self.template_string = template_string
++        # RemovedInDjango2029Warning.
++        self.tag_re = tag_re if allow_multiline_tags else tag_re_legacy
++        self.allow_multiline_tags = allow_multiline_tags
+ 
+     def __repr__(self):
+         return '<%s template_string="%s...">' % (
+@@ -458,8 +475,14 @@ class Lexer:
+             return self._comment_end_re
+         if len(bits) == 1:
+             return self._verbatim_end_re
+-        end_bits = ["endverbatim", *bits[1:]]
+-        end_content = r"\s*".join(re.escape(bit) for bit in end_bits)
++        # RemovedInDjango2029Warning: When the deprecation ends, replace with:
++        # end_bits = ["endverbatim", *bits[1:]]
++        # end_content = r"\s*".join(re.escape(bit) for bit in end_bits)
++        if self.allow_multiline_tags:
++            end_bits = ["endverbatim", *bits[1:]]
++            end_content = r"\s*".join(re.escape(bit) for bit in end_bits)
++        else:
++            end_content = re.escape("end" + token_string[2:-2].strip())
+         return re.compile(
+             r"%s\s*%s\s*%s"
+             % (
+@@ -478,7 +501,9 @@ class Lexer:
+         """
+         last = 0
+         raw_end_re = None
+-        regex = tag_re
++        # RemovedInDjango2029Warning: When the deprecation ends, replace with:
++        # regex = tag_re
++        regex = self.tag_re
+ 
+         while match := regex.search(self.template_string, last):
+             start, end = match.span()
+@@ -494,7 +519,10 @@ class Lexer:
+             else:
+                 # The matched tag closed the current raw block.
+                 raw_end_re = None
+-            regex = raw_end_re if raw_end_re is not None else tag_re
++            # RemovedInDjango2029Warning: When the deprecation ends, replace
++            # with:
++            # regex = raw_end_re if raw_end_re is not None else tag_re
++            regex = raw_end_re if raw_end_re is not None else self.tag_re
+ 
+         yield self.template_string[last:], (last, len(self.template_string))
+ 
+@@ -508,7 +536,10 @@ class Lexer:
+         # Use the faster regex split when no raw opening tag is present.
+         # False positives use the raw-aware splitter.
+         if self._raw_start_re.search(self.template_string) is None:
+-            token_strings = tag_re.split(self.template_string)
++            # RemovedInDjango2029Warning: When the deprecation ends, replace
++            # with:
++            # token_strings = tag_re.split(self.template_string)
++            token_strings = self.tag_re.split(self.template_string)
+         else:
+             token_strings = (token_string for token_string, _ in self._tag_re_split())
+         for token_string in token_strings:
+diff --git a/django/template/engine.py b/django/template/engine.py
+index 0b408ab0e4..1c5ad5ebe3 100644
+--- a/django/template/engine.py
++++ b/django/template/engine.py
+@@ -28,6 +28,7 @@ class Engine:
+         libraries=None,
+         builtins=None,
+         autoescape=True,
++        allow_multiline_tags=True,
+     ):
+         if dirs is None:
+             dirs = []
+@@ -51,6 +52,8 @@ class Engine:
+         self.dirs = dirs
+         self.app_dirs = app_dirs
+         self.autoescape = autoescape
++        # RemovedInDjango2029Warning.
++        self.allow_multiline_tags = allow_multiline_tags
+         self.context_processors = context_processors
+         self.debug = debug
+         self.loaders = loaders
+diff --git a/docs/internals/deprecation.txt b/docs/internals/deprecation.txt
+index bd09932b09..ad30c5ed5e 100644
+--- a/docs/internals/deprecation.txt
++++ b/docs/internals/deprecation.txt
+@@ -33,6 +33,10 @@ details on these changes.
+ 
+ * ``django.utils.functional.cached_property`` will be removed.
+ 
++* The ``allow_multiline_tags`` option of the ``DjangoTemplates`` backend and
++  the :class:`~django.template.Engine` class will be removed, and multiline
++  template tags will always be allowed.
++
+ .. _deprecation-removed-in-2028:
+ 
+ 2028
+diff --git a/docs/ref/templates/api.txt b/docs/ref/templates/api.txt
+index 89556c3a59..f78fa61369 100644
+--- a/docs/ref/templates/api.txt
++++ b/docs/ref/templates/api.txt
+@@ -48,7 +48,7 @@ attribute of that backend and any attribute defaults mentioned below are
+ overridden by what's passed by
+ :class:`~django.template.backends.django.DjangoTemplates`.
+ 
+-.. class:: Engine(dirs=None, app_dirs=False, context_processors=None, debug=False, loaders=None, string_if_invalid='', file_charset='utf-8', libraries=None, builtins=None, autoescape=True)
++.. class:: Engine(dirs=None, app_dirs=False, context_processors=None, debug=False, loaders=None, string_if_invalid='', file_charset='utf-8', libraries=None, builtins=None, autoescape=True, allow_multiline_tags=True)
+ 
+     When instantiating an ``Engine`` all arguments must be passed as keyword
+     arguments:
+@@ -63,6 +63,17 @@ overridden by what's passed by
+ 
+       It defaults to ``False``.
+ 
++    * ``allow_multiline_tags`` controls whether template tags (``{% ... %}``)
++      may span multiple lines. When ``False``, ``{%`` and ``%}`` on separate
++      lines are treated as text, as in Django 6.1 and earlier.
++
++      It defaults to ``True``.
++
++      .. deprecated:: 6.2
++
++          This transitional option will be removed in Django 2029, when
++          multiline template tags will always be allowed.
++
+     * ``autoescape`` controls whether HTML autoescaping is enabled.
+ 
+       It defaults to ``True``.
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index 5784c1b990..abd4baedbf 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -388,6 +388,11 @@ required ``{% endverbatim a   b %}`` to close it. It now also matches
+ ``{% endverbatim a b %}``, which may cause a verbatim block to end earlier than
+ intended.
+ 
++To temporarily restore the previous behavior, set the ``allow_multiline_tags``
++option to ``False`` in the :setting:`OPTIONS <TEMPLATES-OPTIONS>` of your
++``DjangoTemplates`` backend. This transitional option is deprecated and will be
++removed in Django 2029.
++
+ Database backend API
+ --------------------
+ 
+@@ -537,6 +542,15 @@ Miscellaneous
+ Features deprecated in 6.2
+ ==========================
+ 
++Templates
++---------
++
++* The ``allow_multiline_tags`` option of the :class:`~django.template.Engine`
++  class and the ``DjangoTemplates`` backend is a transitional option that
++  allows disabling multiline template tags during the deprecation period. It
++  will be removed in Django 2029, when multiline template tags will always be
++  allowed.
++
+ Validators
+ ----------
+ 
+diff --git a/docs/topics/templates.txt b/docs/topics/templates.txt
+index 1d9e392268..4abbe71f99 100644
+--- a/docs/topics/templates.txt
++++ b/docs/topics/templates.txt
+@@ -518,6 +518,17 @@ applications. This generic name was kept for backwards-compatibility.
+ ``DjangoTemplates`` engines accept the following :setting:`OPTIONS
+ <TEMPLATES-OPTIONS>`:
+ 
++* ``'allow_multiline_tags'``: a boolean that controls whether template tags
++  (``{% ... %}``) may span multiple lines. When ``False``, ``{%`` and ``%}``
++  on separate lines are treated as text, as in Django 6.1 and earlier.
++
++  It defaults to ``True``.
++
++  .. deprecated:: 6.2
++
++      This transitional option will be removed in Django 2029, when multiline
++      template tags will always be allowed.
++
+ * ``'autoescape'``: a boolean that controls whether HTML autoescaping is
+   enabled.
+ 

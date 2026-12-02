@@ -1,0 +1,77 @@
+diff --git a/django/db/backends/base/features.py b/django/db/backends/base/features.py
+index c9e78b5746..6a45af6aaf 100644
+--- a/django/db/backends/base/features.py
++++ b/django/db/backends/base/features.py
+@@ -450,6 +450,8 @@ class BaseDatabaseFeatures:
+     ]
+ 
+     supports_uuid4_function = False
++    # Can the UUID4 function be used in a column's DEFAULT clause?
++    supports_uuid4_function_in_default = False
+     supports_uuid7_function = False
+     supports_uuid7_function_shift = False
+ 
+diff --git a/django/db/backends/mysql/features.py b/django/db/backends/mysql/features.py
+index e7970cb063..24a8675c01 100644
+--- a/django/db/backends/mysql/features.py
++++ b/django/db/backends/mysql/features.py
+@@ -237,6 +237,10 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+             return self.connection.mysql_version >= (11, 7)
+         return False
+ 
++    supports_uuid4_function_in_default = property(
++        operator.attrgetter("supports_uuid4_function")
++    )
++
+     @cached_property
+     def supports_uuid7_function(self):
+         if self.connection.mysql_is_mariadb:
+diff --git a/django/db/backends/oracle/features.py b/django/db/backends/oracle/features.py
+index 81bb28ea2a..9c7fe6719e 100644
+--- a/django/db/backends/oracle/features.py
++++ b/django/db/backends/oracle/features.py
+@@ -1,3 +1,5 @@
++import operator
++
+ from django.db import DatabaseError, InterfaceError
+ from django.db.backends.base.features import BaseDatabaseFeatures
+ from django.utils.functional import cached_property
+@@ -235,6 +237,10 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     def supports_uuid4_function(self):
+         return self.connection.oracle_version >= (23, 9)
+ 
++    supports_uuid4_function_in_default = property(
++        operator.attrgetter("supports_uuid4_function")
++    )
++
+     @cached_property
+     def supports_stored_generated_columns(self):
+         return self.connection.oracle_version >= (23, 7)
+diff --git a/django/db/backends/postgresql/features.py b/django/db/backends/postgresql/features.py
+index b4a2575475..eb7e885b9b 100644
+--- a/django/db/backends/postgresql/features.py
++++ b/django/db/backends/postgresql/features.py
+@@ -80,6 +80,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     test_now_utc_template = "STATEMENT_TIMESTAMP() AT TIME ZONE 'UTC'"
+     insert_test_table_with_defaults = "INSERT INTO {} DEFAULT VALUES"
+     supports_uuid4_function = True
++    supports_uuid4_function_in_default = True
+ 
+     @cached_property
+     def supports_uuid7_function(self):
+diff --git a/docs/releases/6.1.txt b/docs/releases/6.1.txt
+index 763138104f..f864ed0c7b 100644
+--- a/docs/releases/6.1.txt
++++ b/docs/releases/6.1.txt
+@@ -431,6 +431,11 @@ backends.
+ * Set the new ``DatabaseFeatures.supports_bit_aggregations`` attribute to
+   ``False`` if the database doesn't support bitwise aggregations.
+ 
++* Set the new ``DatabaseFeatures.supports_uuid4_function_in_default``
++  attribute to ``True`` if the database supports using the
++  :class:`~django.db.models.functions.UUID4` function in a column's
++  ``DEFAULT`` clause (e.g. ``db_default=UUID4()``).
++
+ :mod:`django.contrib.admin`
+ ---------------------------
+ 

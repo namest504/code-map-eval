@@ -1,0 +1,112 @@
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index e45e92099..c3a0fefbc 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -36,6 +36,27 @@ compatibility, but issue a deprecation warning and will be rejected in pytest 10
+ 
+ INI files are not affected, since all their values are strings.
+ 
++.. _toml-tmp-path-retention-count:
++
++Numeric strings for ``tmp_path_retention_count`` in TOML
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++.. deprecated:: 9.2.1
++
++In native TOML configuration, :confval:`tmp_path_retention_count` must be an
++integer. Numeric strings are still accepted for backward compatibility, but
++issue a deprecation warning and will be rejected in pytest 10.
++
++.. code-block:: toml
++
++    # Deprecated
++    tmp_path_retention_count = "3"
++
++    # Use this instead
++    tmp_path_retention_count = 3
++
++INI files are not affected, since all their values are strings.
++
+ 
+ .. _terminalreporter-write-line-bytes:
+ 
+diff --git a/doc/en/reference/reference.rst b/doc/en/reference/reference.rst
+index 87abcc5f7..4cd12db04 100644
+--- a/doc/en/reference/reference.rst
++++ b/doc/en/reference/reference.rst
+@@ -2640,7 +2640,7 @@ passed multiple times. The expected format is ``name=value``. For example::
+        pytest testing doc
+ 
+ .. confval:: tmp_path_retention_count
+-   :type: ``int | str``
++   :type: ``int``
+    :default: ``3``
+ 
+    .. versionchanged:: 9.2
+@@ -3753,7 +3753,7 @@ All the command-line flags can also be obtained by running ``pytest --help``::
+       strict_xfail (bool):  Default for the strict parameter of xfail markers
+                             when not given explicitly (default: False) (alias:
+                             xfail_strict)
+-      tmp_path_retention_count (int | string):
++      tmp_path_retention_count (int):
+                             How many sessions should we keep the `tmp_path`
+                             directories, according to
+                             `tmp_path_retention_policy`.
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index 3e30c00ad..d57e01225 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -121,6 +121,13 @@ TOML_VERBOSITY_STRING = UnformattedWarning(
+     "See https://docs.pytest.org/en/stable/deprecations.html#toml-verbosity-strings",
+ )
+ 
++TOML_NUMERIC_STRING = UnformattedWarning(
++    PytestRemovedIn10Warning,
++    "{name} = {value!r} in TOML configuration is deprecated, "
++    "use an integer instead: {name} = {value}\n"
++    "See https://docs.pytest.org/en/stable/deprecations.html#toml-tmp-path-retention-count",
++)
++
+ # You want to make some `__init__` or function "private".
+ #
+ #   def my_private_function(some, args):
+diff --git a/src/_pytest/tmpdir.py b/src/_pytest/tmpdir.py
+index ca94fdde1..3e68606f8 100644
+--- a/src/_pytest/tmpdir.py
++++ b/src/_pytest/tmpdir.py
+@@ -30,6 +30,7 @@ from _pytest.config import ExitCode
+ from _pytest.config import hookimpl
+ from _pytest.config.argparsing import Parser
+ from _pytest.deprecated import check_ispytest
++from _pytest.deprecated import TOML_NUMERIC_STRING
+ from _pytest.fixtures import fixture
+ from _pytest.fixtures import FixtureRequest
+ from _pytest.monkeypatch import MonkeyPatch
+@@ -97,7 +98,18 @@ class TempPathFactory:
+         :meta private:
+         """
+         check_ispytest(_ispytest)
+-        count = int(config.getini("tmp_path_retention_count"))
++        count = config.getini("tmp_path_retention_count")
++        if isinstance(count, str):
++            # A str only gets here from TOML: in ini mode the int member of
++            # the option type already converted it.
++            value = count
++            count = int(value)
++            config.issue_config_time_warning(
++                TOML_NUMERIC_STRING.format(
++                    name="tmp_path_retention_count", value=value
++                ),
++                stacklevel=2,
++            )
+         if count < 0:
+             raise ValueError(
+                 f"tmp_path_retention_count must be >= 0. Current input: {count}."
+@@ -299,6 +311,7 @@ def pytest_addoption(parser: Parser) -> None:
+         "tmp_path_retention_count",
+         help="How many sessions should we keep the `tmp_path` directories, according to `tmp_path_retention_policy`.",
+         default=3,
++        # str: numeric strings in TOML are deprecated but still accepted.
+         type=int | str,
+     )
+ 

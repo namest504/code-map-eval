@@ -1,0 +1,74 @@
+diff --git a/django/utils/xmlutils.py b/django/utils/xmlutils.py
+index 5c65e580ed..bc35e0609d 100644
+--- a/django/utils/xmlutils.py
++++ b/django/utils/xmlutils.py
+@@ -2,12 +2,16 @@
+ Utilities for XML generation/parsing.
+ """
+ 
+-import re
+ from xml.sax.saxutils import XMLGenerator
+ 
++from django.utils.regex_helper import _lazy_re_compile
++
++_xml_control_chars_re = _lazy_re_compile(r"[\x00-\x08\x0B-\x0C\x0E-\x1F]")
++
+ 
+ class UnserializableContentError(ValueError):
+-    pass
++    def __init__(self, msg="Control characters are not supported in XML 1.0"):
++        super().__init__(msg)
+ 
+ 
+ class SimplerXMLGenerator(XMLGenerator):
+@@ -21,15 +25,16 @@ class SimplerXMLGenerator(XMLGenerator):
+         self.endElement(name)
+ 
+     def characters(self, content):
+-        if content and re.search(r"[\x00-\x08\x0B-\x0C\x0E-\x1F]", content):
++        if content and _xml_control_chars_re.search(content):
+             # Fail loudly when content has control chars (unsupported in XML
+             # 1.0) See https://www.w3.org/International/questions/qa-controls
+-            raise UnserializableContentError(
+-                "Control characters are not supported in XML 1.0"
+-            )
++            raise UnserializableContentError
+         XMLGenerator.characters(self, content)
+ 
+     def startElement(self, name, attrs):
++        for value in attrs.values():
++            if isinstance(value, str) and _xml_control_chars_re.search(value):
++                raise UnserializableContentError
+         # Sort attrs for a deterministic output.
+         sorted_attrs = dict(sorted(attrs.items())) if attrs else attrs
+         super().startElement(name, sorted_attrs)
+diff --git a/docs/releases/6.0.7.txt b/docs/releases/6.0.7.txt
+index 9addb28b40..a650d6207d 100644
+--- a/docs/releases/6.0.7.txt
++++ b/docs/releases/6.0.7.txt
+@@ -9,4 +9,6 @@ Django 6.0.7 fixes several bugs in 6.0.6.
+ Bugfixes
+ ========
+ 
+-* ...
++* Fixed a bug where control characters unsupported by XML 1.0 were written
++  into XML attributes by ``django.utils.xmlutils.SimplerXMLGenerator`` instead
++  of raising an error (:ticket:`37183`).
+diff --git a/docs/topics/serialization.txt b/docs/topics/serialization.txt
+index 1a129072e0..f26f86cb46 100644
+--- a/docs/topics/serialization.txt
++++ b/docs/topics/serialization.txt
+@@ -232,9 +232,10 @@ This example links the given user with the permission models with PKs 46 and
+ 
+ .. admonition:: Control characters
+ 
+-    If the content to be serialized contains control characters that are not
+-    accepted in the XML 1.0 standard, the serialization will fail with a
+-    :exc:`ValueError` exception. Read also the W3C's explanation of `HTML,
++    If the content to be serialized (including attribute values) contains
++    control characters that are not accepted in the XML 1.0 standard, the
++    serialization will fail with a :exc:`ValueError` exception. Read also the
++    W3C's explanation of `HTML,
+     XHTML, XML and Control Codes
+     <https://www.w3.org/International/questions/qa-controls>`_.
+ 

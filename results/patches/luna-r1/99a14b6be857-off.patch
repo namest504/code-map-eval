@@ -1,0 +1,45 @@
+diff --git a/django/core/checks/__init__.py b/django/core/checks/__init__.py
+index faca2a337d..7f2f21989d 100644
+--- a/django/core/checks/__init__.py
++++ b/django/core/checks/__init__.py
+@@ -20,6 +20,7 @@ import django.core.checks.commands  # NOQA isort:skip
+ import django.core.checks.compatibility.django_4_0  # NOQA isort:skip
+ import django.core.checks.database  # NOQA isort:skip
+ import django.core.checks.files  # NOQA isort:skip
++import django.core.checks.mail  # NOQA isort:skip
+ import django.core.checks.model_checks  # NOQA isort:skip
+ import django.core.checks.security.base  # NOQA isort:skip
+ import django.core.checks.security.csrf  # NOQA isort:skip
+diff --git a/django/core/checks/mail.py b/django/core/checks/mail.py
+new file mode 100644
+index 0000000000..3b66fea7d0
+--- /dev/null
++++ b/django/core/checks/mail.py
+@@ -0,0 +1,15 @@
++from django.conf import settings
++
++from . import Tags, Warning, register
++
++
++@register(Tags.mail)
++def check_default_mailer_is_configured(app_configs, **kwargs):
++    if hasattr(settings, "MAILERS") and "default" not in settings.MAILERS:
++        return [
++            Warning(
++                "You must define a 'default' mailer in your MAILERS setting.",
++                id="mail.W001",
++            ),
++        ]
++    return []
+diff --git a/django/core/checks/registry.py b/django/core/checks/registry.py
+index 257dadac41..32657ce12c 100644
+--- a/django/core/checks/registry.py
++++ b/django/core/checks/registry.py
+@@ -17,6 +17,7 @@ class Tags:
+     compatibility = "compatibility"
+     database = "database"
+     files = "files"
++    mail = "mail"
+     models = "models"
+     security = "security"
+     signals = "signals"

@@ -1,0 +1,67 @@
+diff --git a/django/db/migrations/serializer.py b/django/db/migrations/serializer.py
+index 17dc95fe6e..8d361e00a2 100644
+--- a/django/db/migrations/serializer.py
++++ b/django/db/migrations/serializer.py
+@@ -18,6 +18,7 @@ from django.db.migrations.operations.base import Operation
+ from django.db.migrations.utils import COMPILED_REGEX_TYPE, RegexObject
+ from django.db.models.deletion import DatabaseOnDelete
+ from django.utils.functional import LazyObject, Promise
++from django.utils.module_loading import qualname
+ from django.utils.version import get_docs_version
+ 
+ FUNCTION_TYPES = (types.FunctionType, types.BuiltinFunctionType, types.MethodType)
+@@ -202,14 +203,15 @@ class FunctionTypeSerializer(BaseSerializer):
+ 
+         module_name = self.value.__module__
+ 
+-        if "<" not in self.value.__qualname__:  # Qualname can include <locals>
+-            return "%s.%s" % (module_name, self.value.__qualname__), {
+-                "import %s" % self.value.__module__
+-            }
++        try:
++            name = qualname(self.value)
++        except ValueError as e:
++            raise ValueError(
++                "Could not find function %s in %s.\n"
++                % (self.value.__name__, module_name)
++            ) from e
+ 
+-        raise ValueError(
+-            "Could not find function %s in %s.\n" % (self.value.__name__, module_name)
+-        )
++        return name, {"import %s" % module_name}
+ 
+ 
+ class FunctoolsPartialSerializer(BaseSerializer):
+@@ -342,9 +344,7 @@ class TypeSerializer(BaseSerializer):
+             if module == builtins.__name__:
+                 return self.value.__name__, set()
+             else:
+-                return "%s.%s" % (module, self.value.__qualname__), {
+-                    "import %s" % module
+-                }
++                return qualname(self.value), {"import %s" % module}
+ 
+ 
+ class UUIDSerializer(BaseSerializer):
+diff --git a/django/utils/module_loading.py b/django/utils/module_loading.py
+index 70f26d746e..30da5bf552 100644
+--- a/django/utils/module_loading.py
++++ b/django/utils/module_loading.py
+@@ -5,6 +5,16 @@ from importlib import import_module
+ from importlib.util import find_spec as importlib_find
+ 
+ 
++
++def qualname(obj):
++    """Return the qualified name of an object."""
++    module = obj.__module__
++    name = obj.__qualname__
++    if "<locals>" in name:
++        raise ValueError("Cannot find %s in %s." % (name, module))
++    return "%s.%s" % (module, name)
++
++
+ def cached_import(module_path):
+     # Check whether module is loaded and fully initialized.
+     if not (

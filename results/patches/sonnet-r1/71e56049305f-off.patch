@@ -1,0 +1,147 @@
+diff --git a/changelog/15290.deprecation.rst b/changelog/15290.deprecation.rst
+new file mode 100644
+index 000000000..089d30f14
+--- /dev/null
++++ b/changelog/15290.deprecation.rst
+@@ -0,0 +1 @@
++Passing numeric strings such as ``"2"`` to :confval:`verbosity_assertions`, :confval:`verbosity_test_cases` and :confval:`verbosity_subtests` in native TOML configuration is deprecated. Use native TOML integers instead. See :ref:`toml-verbosity-string` for details.
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index 328411a9f..befa3838f 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -26,6 +26,32 @@ should decode the value themselves and pass a ``str`` instead.
+ Support for ``bytes`` will be removed in pytest 10.
+ 
+ 
++.. _toml-verbosity-string:
++
++Numeric strings for verbosity options in TOML
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++.. deprecated:: 9.2
++
++Passing a numeric string such as ``"2"`` to :confval:`verbosity_assertions`,
++:confval:`verbosity_test_cases` or :confval:`verbosity_subtests` in native TOML
++configuration is deprecated. Use a native TOML integer instead, or ``"auto"``.
++Support for numeric strings will be removed in pytest 10.
++
++.. tab:: toml
++
++    .. code-block:: toml
++
++        [pytest]
++        # Deprecated
++        verbosity_assertions = "2"
++
++        # Use this instead
++        verbosity_assertions = 2
++
++The ``ini`` format is not affected.
++
++
+ .. _callspec2-renamed:
+ 
+ ``_pytest.python.CallSpec2`` renamed to ``CallSpec``
+diff --git a/doc/en/reference/reference.rst b/doc/en/reference/reference.rst
+index 87abcc5f7..1f4100388 100644
+--- a/doc/en/reference/reference.rst
++++ b/doc/en/reference/reference.rst
+@@ -2778,6 +2778,10 @@ passed multiple times. The expected format is ``name=value``. For example::
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
+ 
++    .. deprecated:: 9.2
++        Passing a numeric string in TOML configuration is deprecated, use an integer instead.
++        See :ref:`toml-verbosity-string`.
++
+     Set a verbosity level specifically for assertion related output, overriding the application wide level.
+ 
+     .. tab:: toml
+@@ -2830,6 +2834,10 @@ passed multiple times. The expected format is ``name=value``. For example::
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
+ 
++    .. deprecated:: 9.2
++        Passing a numeric string in TOML configuration is deprecated, use an integer instead.
++        See :ref:`toml-verbosity-string`.
++
+     Set the verbosity level specifically for **passed** subtests.
+ 
+     .. tab:: toml
+@@ -2861,6 +2869,10 @@ passed multiple times. The expected format is ``name=value``. For example::
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
+ 
++    .. deprecated:: 9.2
++        Passing a numeric string in TOML configuration is deprecated, use an integer instead.
++        See :ref:`toml-verbosity-string`.
++
+     Set a verbosity level specifically for test case execution related output, overriding the application wide level.
+ 
+     .. tab:: toml
+diff --git a/src/_pytest/config/__init__.py b/src/_pytest/config/__init__.py
+index 6aada463e..9055ce1a6 100644
+--- a/src/_pytest/config/__init__.py
++++ b/src/_pytest/config/__init__.py
+@@ -1261,6 +1261,7 @@ class Config:
+         self.trace = self.pluginmanager.trace.root.get("config")
+         self.hook = self.pluginmanager.hook
+         self._inicache: dict[str, Any] = {}
++        self._warned_verbosity_strings: set[str] = set()
+         self._inicfg: ConfigDict = {}
+         self._cleanup_stack = contextlib.ExitStack()
+         self.pluginmanager.register(self, "pytestconfig")
+@@ -2271,12 +2272,23 @@ class Config:
+         if isinstance(level, int):
+             return level
+         try:
+-            return int(level)
++            int_level = int(level)
+         except ValueError:
+             raise UsageError(
+                 f"{self.inipath}: config option '{ini_name}' expects an int "
+                 f"or 'auto', got {level!r}"
+             ) from None
++        # A numeric str only gets here from TOML: in ini mode the int member
++        # of the option type already converted it.
++        if ini_name not in self._warned_verbosity_strings:
++            self._warned_verbosity_strings.add(ini_name)
++            self.issue_config_time_warning(
++                _pytest.deprecated.TOML_VERBOSITY_STRING.format(
++                    name=ini_name, value=level
++                ),
++                stacklevel=2,
++            )
++        return int_level
+ 
+     @staticmethod
+     def _verbosity_ini_name(verbosity_type: str) -> str:
+@@ -2296,8 +2308,8 @@ class Config:
+         parser.addini(
+             Config._verbosity_ini_name(verbosity_type),
+             help=help,
+-            # str rather than Literal["auto"]: numeric strings stay accepted
+-            # in TOML for backward compatibility, see get_verbosity.
++            # str rather than Literal["auto"]: numeric strings in TOML are
++            # deprecated but still accepted, see get_verbosity.
+             type=int | str,
+             default=Config._VERBOSITY_INI_DEFAULT,
+         )
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index 98b7e112b..96b41e115 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -114,6 +114,13 @@ INI_STRING_TYPE_NON_STR_VALUE = PytestRemovedIn10Warning(
+     '(e.g. type="args") instead of relying on the implicit string default.'
+ )
+ 
++TOML_VERBOSITY_STRING = UnformattedWarning(
++    PytestRemovedIn10Warning,
++    "Passing a numeric string ({value!r}) for the '{name}' option in TOML is deprecated.\n"
++    "Use a native TOML integer instead (e.g. {name} = {value}), or 'auto'.\n"
++    "See https://docs.pytest.org/en/stable/deprecations.html#toml-verbosity-string",
++)
++
+ # You want to make some `__init__` or function "private".
+ #
+ #   def my_private_function(some, args):

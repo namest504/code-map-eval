@@ -1,0 +1,73 @@
+diff --git a/changelog/14960.deprecation.rst b/changelog/14960.deprecation.rst
+new file mode 100644
+index 000000000..9b14f966d
+--- /dev/null
++++ b/changelog/14960.deprecation.rst
+@@ -0,0 +1 @@
++Passing :class:`bytes` to ``TerminalReporter.write_line()`` is deprecated and now emits a :class:`pytest.PytestRemovedIn10Warning`. Pass a :class:`str` instead; ``bytes`` support will be removed in pytest 10.
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index 59f11c4ec..07c7d2b75 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -28,6 +28,25 @@ Plugins that import ``CallSpec2`` should update to ``CallSpec``. The old
+ ``CallSpec2`` alias remains available for now and will be removed in pytest 10.
+ 
+ 
++.. _terminalreporter-write-line-bytes:
++
++Passing ``bytes`` to ``TerminalReporter.write_line()``
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++.. deprecated:: 9.1
++
++Passing :class:`bytes` to ``TerminalReporter.write_line()`` is deprecated.
++Pass a :class:`str` instead; ``bytes`` support will be removed in pytest 10.
++
++.. code-block:: python
++
++    # Deprecated
++    terminalreporter.write_line(b"some bytes")
++
++    # Use instead
++    terminalreporter.write_line("some text")
++
++
+ .. _fixture-nodeid-deprecated:
+ 
+ Passing ``baseid``/``nodeid`` strings to fixture registration APIs
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index a94aeb735..34bd1dd81 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -164,6 +164,11 @@ CALLSPEC2_RENAMED = UnformattedWarning(
+     "See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed",
+ )
+ 
++TERMINAL_WRITE_LINE_BYTES = PytestRemovedIn10Warning(
++    "Passing bytes to TerminalReporter.write_line() is deprecated, pass a str instead.\n"
++    "See https://docs.pytest.org/en/stable/deprecations.html#terminalreporter-write-line-bytes"
++)
++
+ 
+ def check_ispytest(ispytest: bool) -> None:
+     if not ispytest:
+diff --git a/src/_pytest/terminal.py b/src/_pytest/terminal.py
+index b77a649d2..a62ea324b 100644
+--- a/src/_pytest/terminal.py
++++ b/src/_pytest/terminal.py
+@@ -45,6 +45,7 @@ from _pytest.config import Config
+ from _pytest.config import ExitCode
+ from _pytest.config import hookimpl
+ from _pytest.config.argparsing import Parser
++from _pytest.deprecated import TERMINAL_WRITE_LINE_BYTES
+ from _pytest.nodeid import NodeId
+ from _pytest.nodes import Item
+ from _pytest.nodes import Node
+@@ -545,6 +546,7 @@ class TerminalReporter:
+ 
+     def write_line(self, line: str | bytes, **markup: bool) -> None:
+         if not isinstance(line, str):
++            warnings.warn(TERMINAL_WRITE_LINE_BYTES, stacklevel=2)
+             line = str(line, errors="replace")
+         self.ensure_newline()
+         self._tw.line(line, **markup)

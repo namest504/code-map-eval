@@ -1,0 +1,218 @@
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 2d3f520e27..bc881fced9 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -47,8 +47,8 @@ from django.db.models.utils import (
+ )
+ from django.utils import timezone
+ from django.utils.deprecation import (
+-    RemovedInDjango71Warning,
+     RemovedInDjango2028Warning,
++    RemovedInDjango2029Warning,
+     warn_about_external_use,
+ )
+ from django.utils.functional import cached_property
+@@ -632,7 +632,7 @@ class QuerySet(AltersData):
+         """
+         if chunk_size is None:
+             if self._prefetch_related_lookups:
+-                # RemovedInDjango71Warning: Replace the warning with:
++                # RemovedInDjango2029Warning: Replace the warning with:
+                 # raise ValueError(
+                 #     "chunk_size must be provided when using "
+                 #     "QuerySet.aiterator() after prefetch_related()."
+@@ -640,11 +640,11 @@ class QuerySet(AltersData):
+                 warnings.warn(
+                     "Using QuerySet.aiterator() after prefetch_related() without "
+                     "providing a chunk_size is deprecated and will raise a "
+-                    "ValueError in Django 7.1.",
+-                    category=RemovedInDjango71Warning,
++                    "ValueError in Django 2029.",
++                    category=RemovedInDjango2029Warning,
+                     skip_file_prefixes=django_file_prefixes(),
+                 )
+-                # RemovedInDjango71Warning: When the deprecation ends, remove.
++                # RemovedInDjango2029Warning: Remove when the deprecation ends.
+                 chunk_size = 2000
+         elif chunk_size <= 0:
+             raise ValueError("Chunk size must be strictly positive.")
+diff --git a/django/http/response.py b/django/http/response.py
+index c4ed512060..b1d70b4047 100644
+--- a/django/http/response.py
++++ b/django/http/response.py
+@@ -20,7 +20,7 @@ from django.core.serializers.json import DjangoJSONEncoder
+ from django.http.cookie import SimpleCookie
+ from django.utils import timezone
+ from django.utils.datastructures import CaseInsensitiveMapping
+-from django.utils.deprecation import RemovedInDjango71Warning
++from django.utils.deprecation import RemovedInDjango2029Warning
+ from django.utils.encoding import iri_to_uri
+ from django.utils.functional import cached_property
+ from django.utils.http import (
+@@ -757,22 +757,22 @@ class JsonResponse(HttpResponse):
+         self,
+         data,
+         encoder=DjangoJSONEncoder,
+-        # RemovedInDjango71Warning: Remove the safe parameter from here and
++        # RemovedInDjango2029Warning: Remove the safe parameter from here and
+         # the docstring.
+         safe=None,
+         json_dumps_params=None,
+         **kwargs,
+     ):
+-        # RemovedInDjango71Warning.
++        # RemovedInDjango2029Warning.
+         if safe is None:
+             safe = False
+         else:
+             warnings.warn(
+                 "The safe parameter is deprecated.",
+-                category=RemovedInDjango71Warning,
++                category=RemovedInDjango2029Warning,
+                 skip_file_prefixes=django_file_prefixes(),
+             )
+-        # RemovedInDjango71Warning.
++        # RemovedInDjango2029Warning.
+         if safe and not isinstance(data, dict):
+             raise TypeError(
+                 "In order to allow non-dict objects to be serialized set the "
+diff --git a/django/utils/deprecation.py b/django/utils/deprecation.py
+index 48e2a9cb8f..63fbe5088b 100644
+--- a/django/utils/deprecation.py
++++ b/django/utils/deprecation.py
+@@ -14,12 +14,12 @@ class RemovedInDjango2028Warning(DeprecationWarning):
+     pass
+ 
+ 
+-class RemovedInDjango71Warning(PendingDeprecationWarning):
++class RemovedInDjango2029Warning(PendingDeprecationWarning):
+     pass
+ 
+ 
+ RemovedInNextVersionWarning = RemovedInDjango2028Warning
+-RemovedAfterNextVersionWarning = RemovedInDjango71Warning
++RemovedAfterNextVersionWarning = RemovedInDjango2029Warning
+ 
+ 
+ def __getattr__(name):
+@@ -27,7 +27,7 @@ def __getattr__(name):
+         warnings.warn(
+             "Importing MiddlewareMixin from django.utils.deprecation is deprecated. "
+             "Import from django.middleware.MiddlewareMixin instead.",
+-            RemovedInDjango71Warning,
++            RemovedInDjango2029Warning,
+             stacklevel=2,
+         )
+         return _MiddlewareMixin
+diff --git a/docs/internals/deprecation.txt b/docs/internals/deprecation.txt
+index fc63c0dc35..12e45ba9bd 100644
+--- a/docs/internals/deprecation.txt
++++ b/docs/internals/deprecation.txt
+@@ -7,10 +7,10 @@ in a backward incompatible way, following their deprecation, as per the
+ :ref:`deprecation policy <internal-release-deprecation-policy>`. More details
+ about each item can often be found in the release notes of two versions prior.
+ 
+-.. _deprecation-removed-in-7.1:
++.. _deprecation-removed-in-2029:
+ 
+-7.1
+----
++2029
++----
+ 
+ See the :ref:`Django 6.2 release notes <deprecated-features-6.2>` for more
+ details on these changes.
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index e93d4f2602..f366db6e3c 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -353,4 +353,4 @@ Miscellaneous
+ * Calling :meth:`.QuerySet.aiterator` after ``prefetch_related()`` without
+   providing a ``chunk_size`` is deprecated. It currently falls back to a
+   ``chunk_size`` of 2000, but a ``ValueError`` will be raised in
+-  Django 7.1.
++  Django 2029.
+diff --git a/tests/async/test_async_queryset.py b/tests/async/test_async_queryset.py
+index f041274701..69a606112f 100644
+--- a/tests/async/test_async_queryset.py
++++ b/tests/async/test_async_queryset.py
+@@ -7,7 +7,7 @@ from asgiref.sync import async_to_sync, sync_to_async
+ from django.db import NotSupportedError, connection
+ from django.db.models import Prefetch, Sum
+ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
+-from django.utils.deprecation import RemovedInDjango71Warning
++from django.utils.deprecation import RemovedInDjango2029Warning
+ 
+ from .models import RelatedModel, SimpleModel
+ 
+@@ -66,7 +66,7 @@ class AsyncQuerySetTest(TestCase):
+         )
+         qs = SimpleModel.objects.prefetch_related("relatedmodel_set").aiterator()
+ 
+-        # RemovedInDjango71Warning: When the deprecation ends, replace with:
++        # RemovedInDjango2029Warning: When the deprecation ends, replace with:
+         # with self.assertRaisesMessage(
+         #     ValueError,
+         #     "chunk_size must be provided when using QuerySet.aiterator() "
+@@ -75,7 +75,7 @@ class AsyncQuerySetTest(TestCase):
+         #     async for _ in qs:
+         #         pass
+         results = []
+-        with self.assertWarnsMessage(RemovedInDjango71Warning, msg):
++        with self.assertWarnsMessage(RemovedInDjango2029Warning, msg):
+             async for s in qs:
+                 results.append(s)
+         self.assertCountEqual(results, [self.s1, self.s2, self.s3])
+diff --git a/tests/deprecation/test_middleware_mixin.py b/tests/deprecation/test_middleware_mixin.py
+index c18b58e08b..1dfaedc49b 100644
+--- a/tests/deprecation/test_middleware_mixin.py
++++ b/tests/deprecation/test_middleware_mixin.py
+@@ -30,7 +30,7 @@ from django.middleware.http import ConditionalGetMiddleware
+ from django.middleware.locale import LocaleMiddleware
+ from django.middleware.security import SecurityMiddleware
+ from django.test import SimpleTestCase
+-from django.utils.deprecation import RemovedInDjango71Warning
++from django.utils.deprecation import RemovedInDjango2029Warning
+ 
+ 
+ class MiddlewareMixinTests(SimpleTestCase):
+@@ -61,7 +61,7 @@ class MiddlewareMixinTests(SimpleTestCase):
+             "Importing MiddlewareMixin from django.utils.deprecation is deprecated. "
+             "Import from django.middleware.MiddlewareMixin instead."
+         )
+-        with self.assertWarnsMessage(RemovedInDjango71Warning, msg):
++        with self.assertWarnsMessage(RemovedInDjango2029Warning, msg):
+             from django.utils.deprecation import (
+                 MiddlewareMixin as DeprecatedMiddlewareMixin,
+             )
+diff --git a/tests/httpwrappers/tests.py b/tests/httpwrappers/tests.py
+index e2eb9af30f..5e57d372a0 100644
+--- a/tests/httpwrappers/tests.py
++++ b/tests/httpwrappers/tests.py
+@@ -24,7 +24,7 @@ from django.http import (
+     parse_cookie,
+ )
+ from django.test import SimpleTestCase
+-from django.utils.deprecation import RemovedInDjango71Warning
++from django.utils.deprecation import RemovedInDjango2029Warning
+ from django.utils.encoding import iri_to_uri
+ from django.utils.functional import lazystr
+ from django.utils.http import MAX_URL_REDIRECT_LENGTH
+@@ -704,7 +704,7 @@ class JsonResponseTests(SimpleTestCase):
+         response = JsonResponse(data)
+         self.assertEqual(json.loads(response.text), data)
+ 
+-    # RemovedInDjango71Warning: When the deprecation ends, remove this test.
++    # RemovedInDjango2029Warning: When the deprecation ends, remove this test.
+     def test_json_response_raises_type_error_with_safe_arg(self):
+         with (
+             self.assertRaisesMessage(
+@@ -713,7 +713,7 @@ class JsonResponseTests(SimpleTestCase):
+                 "safe parameter to False",
+             ),
+             self.assertWarnsMessage(
+-                RemovedInDjango71Warning, "The safe parameter is deprecated."
++                RemovedInDjango2029Warning, "The safe parameter is deprecated."
+             ),
+         ):
+             JsonResponse([1, 2, 3], safe=True)

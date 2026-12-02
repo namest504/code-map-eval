@@ -1,0 +1,51 @@
+diff --git a/sympy/simplify/simplify.py b/sympy/simplify/simplify.py
+index 72256dd08f..2955b7eb11 100644
+--- a/sympy/simplify/simplify.py
++++ b/sympy/simplify/simplify.py
+@@ -42,6 +42,7 @@
+ from sympy.simplify.hyperexpand import hyperexpand
+ from sympy.simplify.powsimp import powsimp
+ from sympy.simplify.radsimp import radsimp, fraction, collect_abs
++from sympy.simplify.ratsimp import ratsimp
+ from sympy.simplify.sqrtdenest import sqrtdenest
+ from sympy.simplify.trigsimp import trigsimp, exptrigsimp
+ from sympy.utilities.decorator import deprecated
+@@ -663,6 +664,19 @@ def done(e):
+         expr = nsimplify(expr, rational=True)
+ 
+     expr = _bottom_up(expr, lambda w: getattr(w, 'normal', lambda: w)())
++
++    def safe_ratsimp(arg):
++        if arg.is_commutative is not True or arg.is_Atom:
++            return arg
++        n, d = arg.as_numer_denom()
++        if d.is_Number or not n.has(Add):
++            return arg
++        return ratsimp(arg)
++    expr = expr.replace(
++        lambda e: isinstance(e, exp) and not e.is_Pow,
++        lambda a: exp(safe_ratsimp(a.args[0]))).replace(
++        Pow, lambda b, e: safe_ratsimp(b)**safe_ratsimp(e))
++
+     expr = Mul(*powsimp(expr).as_content_primitive())
+     _e = cancel(expr)
+     expr1 = shorter(_e, _mexpand(_e).cancel())  # issue 6829
+@@ -748,6 +762,18 @@ def done(e):
+     short = shorter(powsimp(expr, combine='exp', deep=True), powsimp(expr), expr)
+     short = shorter(short, cancel(short))
+     short = shorter(short, factor_terms(short), expand_power_exp(expand_mul(short)))
++    if short.has(exp):
++        # ratsimp of powers can leave an exp factor outside a sum in a base,
++        # e.g. (exp(a) - exp(b))*exp(-b); distribute it and recombine the
++        # exponent arguments
++        def distribute_exp(p):
++            n, d = fraction(p.base, exact=True)
++            return p.func(powsimp(expand_mul(n, deep=False))/d, p.exp)
++        short = shorter(short, short.replace(
++            lambda e: e.is_Pow and e.base.is_Mul and e.base.has(exp),
++            distribute_exp).replace(
++            lambda e: isinstance(e, exp) and not e.is_Pow,
++            lambda a: exp(together(a.args[0]))))
+     if short.has(TrigonometricFunction, HyperbolicFunction, ExpBase, exp):
+         short = exptrigsimp(short)
+ 

@@ -1,0 +1,149 @@
+diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py
+index f547ef730c..be23490671 100644
+--- a/django/core/management/__init__.py
++++ b/django/core/management/__init__.py
+@@ -206,6 +206,7 @@ class ManagementUtility:
+         if self.prog_name == "__main__.py":
+             self.prog_name = "python -m django"
+         self.settings_exception = None
++        self.style = color_style()
+ 
+     def main_help_text(self, commands_only=False):
+         """Return the script's main help text, as a string."""
+@@ -226,16 +227,15 @@ class ManagementUtility:
+                 else:
+                     app = app.rpartition(".")[-1]
+                 commands_dict[app].append(name)
+-            style = color_style()
+             for app in sorted(commands_dict):
+                 usage.append("")
+-                usage.append(style.NOTICE("[%s]" % app))
++                usage.append(self.style.NOTICE("[%s]" % app))
+                 for name in sorted(commands_dict[app]):
+                     usage.append("    %s" % name)
+             # Output an extra note if settings are not properly configured
+             if self.settings_exception is not None:
+                 usage.append(
+-                    style.NOTICE(
++                    self.style.NOTICE(
+                         "Note that only Django core commands are listed "
+                         "as settings are not properly configured (error: %s)."
+                         % self.settings_exception
+@@ -255,14 +255,10 @@ class ManagementUtility:
+         try:
+             app_name = commands[subcommand]
+         except KeyError:
+-            if os.environ.get("DJANGO_SETTINGS_MODULE"):
+-                # If `subcommand` is missing due to misconfigured settings, the
+-                # following line will retrigger an ImproperlyConfigured
+-                # exception (get_commands() swallows the original one) so the
+-                # user is informed about it.
+-                settings.INSTALLED_APPS
++            if os.environ.get("DJANGO_SETTINGS_MODULE") and self.settings_exception:
++                sys.stderr.write(self.style.NOTICE(str(self.settings_exception) + "\n"))
+             elif not settings.configured:
+-                sys.stderr.write("No Django settings specified.\n")
++                sys.stderr.write(self.style.NOTICE("No Django settings specified.\n"))
+             possible_matches = get_close_matches(subcommand, commands)
+             sys.stderr.write("Unknown command: %r" % subcommand)
+             if possible_matches:
+@@ -274,6 +270,9 @@ class ManagementUtility:
+             klass = app_name
+         else:
+             klass = load_command_class(app_name, subcommand)
++        if self.settings_exception and klass.requires_settings:
++            sys.stderr.write(self.style.NOTICE(str(self.settings_exception) + "\n"))
++            sys.exit(1)
+         return klass
+ 
+     def autocomplete(self):
+@@ -383,8 +382,6 @@ class ManagementUtility:
+             settings.INSTALLED_APPS
+         except ImproperlyConfigured as exc:
+             self.settings_exception = exc
+-        except ImportError as exc:
+-            self.settings_exception = exc
+ 
+         if settings.configured:
+             # Start the auto-reloading dev server even if the code is broken.
+diff --git a/django/core/management/base.py b/django/core/management/base.py
+index 8f24479050..c15817f9c4 100644
+--- a/django/core/management/base.py
++++ b/django/core/management/base.py
+@@ -241,6 +241,10 @@ class BaseCommand:
+         wrapped with ``BEGIN;`` and ``COMMIT;``. Default value is
+         ``False``.
+ 
++    ``requires_settings``
++        A boolean; if ``True``, the command can't be run when the settings are
++        improperly configured. Default value is ``True``.
++
+     ``requires_migrations_checks``
+         A boolean; if ``True``, the command prints a warning if the set of
+         migrations on disk don't match the migrations in the database.
+@@ -269,6 +273,7 @@ class BaseCommand:
+     _called_from_command_line = False
+     output_transaction = False  # Whether to wrap the output in a "BEGIN; COMMIT;"
+     requires_migrations_checks = False
++    requires_settings = True
+     requires_system_checks = "__all__"
+     # Arguments, common to all commands, which aren't defined by the argument
+     # parser.
+diff --git a/django/core/management/templates.py b/django/core/management/templates.py
+index 1751f12cbc..9897dbc9d4 100644
+--- a/django/core/management/templates.py
++++ b/django/core/management/templates.py
+@@ -35,6 +35,7 @@ class TemplateCommand(BaseCommand):
+     :param options: The additional variables passed to project or app templates
+     """
+ 
++    requires_settings = False
+     requires_system_checks = []
+     # The supported URL schemes
+     url_schemes = ["http", "https", "ftp"]
+diff --git a/docs/howto/custom-management-commands.txt b/docs/howto/custom-management-commands.txt
+index dddfb5b19b..997473692a 100644
+--- a/docs/howto/custom-management-commands.txt
++++ b/docs/howto/custom-management-commands.txt
+@@ -222,6 +222,14 @@ All attributes can be set in your derived class and can be used in
+     migrations on disk don't match the migrations in the database. A warning
+     doesn't prevent the command from executing. Default value is ``False``.
+ 
++.. attribute:: BaseCommand.requires_settings
++
++    A boolean; if ``True``, the command can't be run when the settings are
++    improperly configured (:exc:`~django.core.exceptions.ImproperlyConfigured`),
++    and ``django-admin`` exits with the error instead. Set it to ``False`` for
++    commands that don't depend on the project's settings. Default value is
++    ``True``.
++
+ .. attribute:: BaseCommand.requires_system_checks
+ 
+     A list or tuple of tags, e.g. ``[Tags.staticfiles, Tags.models]``. System
+diff --git a/docs/releases/6.1.txt b/docs/releases/6.1.txt
+index 7614a23ce4..98803ae2f6 100644
+--- a/docs/releases/6.1.txt
++++ b/docs/releases/6.1.txt
+@@ -284,6 +284,9 @@ Management Commands
+   :data:`~django.db.models.signals.m2m_changed` signals with ``raw=True`` when
+   loading fixtures.
+ 
++* The new :attr:`.BaseCommand.requires_settings` attribute allows commands to
++  be run when the settings are improperly configured.
++
+ * The :djadmin:`sendtestemail` command now supports a :option:`--using
+   <sendtestemail --using>` option to specify the :setting:`MAILERS` alias.
+ 
+@@ -532,6 +535,12 @@ short-term maintenance releases. Django 6.1 supports MariaDB 10.11 and higher.
+ Miscellaneous
+ -------------
+ 
++* ``django-admin`` and ``manage.py`` no longer suppress an :exc:`ImportError`
++  raised while importing the settings module; it now propagates with its
++  traceback. An :exc:`~django.core.exceptions.ImproperlyConfigured` error is
++  reported only when running an unknown command or a command that requires
++  settings.
++
+ * The minimum supported version of SQLite is increased from 3.31.0 to 3.37.0.
+ 
+ * The default value of the transitional setting

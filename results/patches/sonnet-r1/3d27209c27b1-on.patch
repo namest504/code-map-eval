@@ -1,0 +1,84 @@
+diff --git a/CHANGES.rst b/CHANGES.rst
+index a8418ea2..233908f5 100644
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -69,6 +69,10 @@ Version 3.2.0
+     and what their ``from_header`` method uses.
+ -   The ``Request.autocorrect_location_header`` attribute is deprecated. Set
+     ``response.location`` directly if you need an absolute URL. :issue:`3247`
++-   Passing an IRI (non-ASCII characters) as the ``Location`` or
++    ``Content-Location`` header is deprecated. Headers must be URIs; the value
++    will no longer be corrected automatically in Werkzeug 4.0. Set
++    ``response.location`` or ``response.content_location`` to convert it.
+ -   ``HTTP_STATUS_CODES`` is deprecated. Use Python's built-in
+     ``http.HTTPStatus`` instead. Reason phrases use the more common title case
+     rather than upper case. :pr:`3139`
+diff --git a/src/werkzeug/utils.py b/src/werkzeug/utils.py
+index f3bf30e8..ebffc1a1 100644
+--- a/src/werkzeug/utils.py
++++ b/src/werkzeug/utils.py
+@@ -243,6 +243,10 @@ def redirect(
+     .. versionchanged:: 3.2
+         ``code`` defaults to 303 instead of 302.
+ 
++    .. deprecated:: 3.2
++        Passing a ``location`` with non-ASCII characters (an IRI) is
++        deprecated. It must be a URI; it will not be corrected in Werkzeug 4.0.
++
+     .. versionchanged:: 0.10
+         Added the ``response`` parameter.
+ 
+diff --git a/src/werkzeug/wrappers/response.py b/src/werkzeug/wrappers/response.py
+index 452f2ca7..c98b9ab3 100644
+--- a/src/werkzeug/wrappers/response.py
++++ b/src/werkzeug/wrappers/response.py
+@@ -583,7 +583,18 @@ class Response(_SansIOResponse):
+                 content_length = value
+ 
+         if location is not None:
+-            location = iri_to_uri(location)
++            uri_location = iri_to_uri(location)
++
++            if location != uri_location:
++                import warnings
++
++                warnings.warn(
++                    "The 'Location' header must be a URI, but it was an IRI. Set"
++                    " 'response.location' to handle that. An invalid header will not be"
++                    " automatically corrected in Werkzeug 4.0.",
++                    DeprecationWarning,
++                    stacklevel=2,
++                )
+ 
+             if self.autocorrect_location_header:
+                 import warnings
+@@ -599,13 +610,26 @@ class Response(_SansIOResponse):
+                 )
+                 # Make the location header an absolute URL.
+                 current_url = iri_to_uri(Request(environ).base_url)
+-                location = urljoin(current_url, location)
++                uri_location = urljoin(current_url, uri_location)
+ 
+-            headers["Location"] = location
++            headers["Location"] = uri_location
+ 
+         # make sure the content location is a URL
+         if content_location is not None:
+-            headers["Content-Location"] = iri_to_uri(content_location)
++            uri_content_location = iri_to_uri(content_location)
++
++            if content_location != uri_content_location:
++                import warnings
++
++                warnings.warn(
++                    "The 'Content-Location' header must be a URI, but it was an IRI."
++                    " Set 'response.content_location' to handle that. An invalid header"
++                    " will not be automatically corrected in Werkzeug 4.0.",
++                    DeprecationWarning,
++                    stacklevel=2,
++                )
++
++            headers["Content-Location"] = uri_content_location
+ 
+         if 100 <= status < 200 or status == 204:
+             # Per section 3.3.2 of RFC 7230, "a server MUST NOT send a

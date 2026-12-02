@@ -1,0 +1,65 @@
+diff --git a/sympy/concrete/gosper.py b/sympy/concrete/gosper.py
+index 01da5daa92..01db13a707 100644
+--- a/sympy/concrete/gosper.py
++++ b/sympy/concrete/gosper.py
+@@ -113,26 +113,25 @@ def gosper_term(f, n):
+     A, B, C = gosper_normal(p, q, n)
+     B = B.shift(-1)
+ 
+-    N = S(A.degree())
+-    M = S(B.degree())
+-    K = S(C.degree())
++    N = A.degree()
++    M = B.degree()
++    K = C.degree()
+ 
+     if (N != M) or (A.LC() != B.LC()):
+-        D = {K - max(N, M)}
++        d = K - max(N, M)
+     elif not N:
+-        D = {K - N + 1, S.Zero}
++        d = K + 1
+     else:
+-        D = {K - N + 1, (B.nth(N - 1) - A.nth(N - 1))/A.LC()}
+-
+-    for d in set(D):
+-        if not d.is_Integer or d < 0:
+-            D.remove(d)
+-
+-    if not D:
++        d1 = K - N + 1
++        d2 = (B.nth(N - 1) - A.nth(N - 1))/A.LC()
++        if not d2.is_Integer:
++            # could be symbolic or Rational
++            d2 = -1 # invalid degree candidate
++        d = max(d1, d2)
++
++    if d < 0:
+         return None    # 'f(n)' is *not* Gosper-summable
+ 
+-    d = max(D)
+-
+     coeffs = symbols('c:%s' % (d + 1), cls=Dummy)
+     domain = A.get_domain().inject(*coeffs)
+ 
+diff --git a/sympy/polys/polytools.py b/sympy/polys/polytools.py
+index 8cb22bd869..8b64e1e68c 100644
+--- a/sympy/polys/polytools.py
++++ b/sympy/polys/polytools.py
+@@ -2147,12 +2147,10 @@ def nth(f, *N):
+         coeff_monomial
+ 
+         """
+-        if hasattr(f.rep, 'nth'):
+-            if len(N) != len(f.gens):
+-                raise ValueError('exponent of each generator must be specified')
+-            result = f.rep.nth(*list(map(int, N)))
+-        else:  # pragma: no cover
+-            raise OperationNotSupported(f, 'nth')
++        if len(N) != len(f.gens):
++            raise ValueError('exponent of each generator must be specified')
++
++        result = f.rep.nth(*map(int, N))
+ 
+         return f.rep.dom.to_sympy(result)
+ 

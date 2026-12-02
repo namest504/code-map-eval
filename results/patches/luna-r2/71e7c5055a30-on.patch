@@ -1,0 +1,57 @@
+diff --git a/sympy/logic/algorithms/dpll2.py b/sympy/logic/algorithms/dpll2.py
+index a41df0764e..0361d8da89 100644
+--- a/sympy/logic/algorithms/dpll2.py
++++ b/sympy/logic/algorithms/dpll2.py
+@@ -53,8 +53,8 @@ def dpll_satisfiable(expr, all_models=False, use_lra_theory=False):
+         exprs.add_prop(expr)
+         expr = exprs
+ 
+-    # Return UNSAT when False (encoded as 0) is present in the CNF
+-    if {0} in expr.data:
++    # Return UNSAT when False (encoded as 0) or empty clause is present in the CNF
++    if {0} in expr.data or set() in expr.data:
+         if all_models:
+             return (f for f in [False])
+         return False
+diff --git a/sympy/logic/algorithms/minisat22_wrapper.py b/sympy/logic/algorithms/minisat22_wrapper.py
+index c2c33a9fed..1acb115db4 100644
+--- a/sympy/logic/algorithms/minisat22_wrapper.py
++++ b/sympy/logic/algorithms/minisat22_wrapper.py
+@@ -10,8 +10,8 @@ def minisat22_satisfiable(expr, all_models=False, minimal=False):
+ 
+     from pysat.solvers import Minisat22
+ 
+-    # Return UNSAT when False (encoded as 0) is present in the CNF
+-    if {0} in expr.data:
++    # Return UNSAT when False (encoded as 0) or empty clause is present in the CNF
++    if {0} in expr.data or set() in expr.data:
+         if all_models:
+             return (f for f in [False])
+         return False
+@@ -25,7 +25,8 @@ def minisat22_satisfiable(expr, all_models=False, minimal=False):
+         return False
+ 
+     if not all_models:
+-        return {expr.symbols[abs(lit) - 1]: lit > 0 for lit in r.get_model()}
++        res = {expr.symbols[abs(lit) - 1]: lit > 0 for lit in r.get_model()}
++        return {True: True} if res == {} else res
+ 
+     else:
+         # Make solutions SymPy compatible by creating a generator
+@@ -33,7 +34,8 @@ def _gen(results):
+             satisfiable = False
+             while results.solve():
+                 sol = results.get_model()
+-                yield {expr.symbols[abs(lit) - 1]: lit > 0 for lit in sol}
++                res = {expr.symbols[abs(lit) - 1]: lit > 0 for lit in sol}
++                yield {True: True} if res == {} else res
+                 if minimal:
+                     results.add_clause([-i for i in sol if i>0])
+                 else:
+@@ -42,6 +44,4 @@ def _gen(results):
+             if not satisfiable:
+                 yield False
+             raise StopIteration
+-
+-
+         return _gen(r)

@@ -1,0 +1,176 @@
+diff --git a/sympy/assumptions/cnf.py b/sympy/assumptions/cnf.py
+index a6e00efb9b..e53cb5c4a1 100644
+--- a/sympy/assumptions/cnf.py
++++ b/sympy/assumptions/cnf.py
+@@ -396,7 +396,7 @@ def from_cnf(self, cnf):
+         self._symbols = list(cnf.all_predicates())
+         n = len(self._symbols)
+         self.encoding = dict(zip(self._symbols, range(1, n + 1)))
+-        self.data = [self.encode(clause) for clause in cnf.clauses]
++        self.data = self.encode_clauses(cnf.clauses)
+ 
+     @property
+     def symbols(self):
+@@ -415,8 +415,7 @@ def add_prop(self, prop):
+         self.add_from_cnf(cnf)
+ 
+     def add_from_cnf(self, cnf):
+-        clauses = [self.encode(clause) for clause in cnf.clauses]
+-        self.data += clauses
++        self.data += self.encode_clauses(cnf.clauses)
+ 
+     def new_auxiliary_variable(self):
+         token = object()
+@@ -437,5 +436,31 @@ def encode_arg(self, arg):
+         else:
+             return value
+ 
++    @staticmethod
++    def _constant_value(arg):
++        """Truth value of a ``Literal`` of ``True`` or ``False``, else ``None``."""
++        if arg.lit == S.true:
++            return not arg.is_Not
++        if arg.lit == S.false:
++            return bool(arg.is_Not)
++        return None
++
+     def encode(self, clause):
+-        return {self.encode_arg(arg) if not arg.lit == S.false else 0 for arg in clause}
++        """
++        Encode a clause as a set of integers.
++
++        Constants are not variables: false literals are left out and a
++        clause without any other literal is encoded as ``{0}``, i.e. False.
++        The clause must not contain a true literal; see ``encode_clauses``.
++        """
++        encoded = {self.encode_arg(arg) for arg in clause
++                   if self._constant_value(arg) is None}
++        return encoded or {0}
++
++    def encode_clauses(self, clauses):
++        """
++        Encode clauses, leaving out the ones which contain a true literal
++        since they are always satisfied.
++        """
++        return [self.encode(clause) for clause in clauses
++                if not any(self._constant_value(arg) is True for arg in clause)]
+diff --git a/sympy/assumptions/reasoning_engine.py b/sympy/assumptions/reasoning_engine.py
+index 5f2647b40b..81a0ba706f 100644
+--- a/sympy/assumptions/reasoning_engine.py
++++ b/sympy/assumptions/reasoning_engine.py
+@@ -83,6 +83,6 @@ def _encode_with_selector(prop: CNF, encoded: EncodedCNF,
+     deactivating them.
+     """
+     encoded.data.extend(
+-        (encoded.encode(clause) - {0}) | {-activation_literal}
+-        for clause in prop.clauses
++        (clause - {0}) | {-activation_literal}
++        for clause in encoded.encode_clauses(prop.clauses)
+     )
+diff --git a/sympy/logic/algorithms/dpll2.py b/sympy/logic/algorithms/dpll2.py
+index a41df0764e..8efcfbaf67 100644
+--- a/sympy/logic/algorithms/dpll2.py
++++ b/sympy/logic/algorithms/dpll2.py
+@@ -53,8 +53,8 @@ def dpll_satisfiable(expr, all_models=False, use_lra_theory=False):
+         exprs.add_prop(expr)
+         expr = exprs
+ 
+-    # Return UNSAT when False (encoded as 0) is present in the CNF
+-    if {0} in expr.data:
++    # Return UNSAT when False (encoded as 0) or empty clause is present in the CNF
++    if {0} in expr.data or set() in expr.data:
+         if all_models:
+             return (f for f in [False])
+         return False
+@@ -71,7 +71,7 @@ def dpll_satisfiable(expr, all_models=False, use_lra_theory=False):
+         return _all_models(models)
+ 
+     try:
+-        return next(models)
++        return next(models) or {True: True}
+     except StopIteration:
+         return False
+ 
+@@ -85,7 +85,7 @@ def _all_models(models):
+     satisfiable = False
+     try:
+         while True:
+-            yield next(models)
++            yield next(models) or {True: True}
+             satisfiable = True
+     except StopIteration:
+         if not satisfiable:
+diff --git a/sympy/logic/algorithms/minisat22_wrapper.py b/sympy/logic/algorithms/minisat22_wrapper.py
+index c2c33a9fed..be352355d2 100644
+--- a/sympy/logic/algorithms/minisat22_wrapper.py
++++ b/sympy/logic/algorithms/minisat22_wrapper.py
+@@ -10,8 +10,8 @@ def minisat22_satisfiable(expr, all_models=False, minimal=False):
+ 
+     from pysat.solvers import Minisat22
+ 
+-    # Return UNSAT when False (encoded as 0) is present in the CNF
+-    if {0} in expr.data:
++    # Return UNSAT when False (encoded as 0) or empty clause is present in the CNF
++    if {0} in expr.data or set() in expr.data:
+         if all_models:
+             return (f for f in [False])
+         return False
+@@ -25,7 +25,8 @@ def minisat22_satisfiable(expr, all_models=False, minimal=False):
+         return False
+ 
+     if not all_models:
+-        return {expr.symbols[abs(lit) - 1]: lit > 0 for lit in r.get_model()}
++        res = {expr.symbols[abs(lit) - 1]: lit > 0 for lit in r.get_model()}
++        return {True: True} if res == {} else res
+ 
+     else:
+         # Make solutions SymPy compatible by creating a generator
+@@ -33,7 +34,8 @@ def _gen(results):
+             satisfiable = False
+             while results.solve():
+                 sol = results.get_model()
+-                yield {expr.symbols[abs(lit) - 1]: lit > 0 for lit in sol}
++                res = {expr.symbols[abs(lit) - 1]: lit > 0 for lit in sol}
++                yield {True: True} if res == {} else res
+                 if minimal:
+                     results.add_clause([-i for i in sol if i>0])
+                 else:
+@@ -43,5 +45,4 @@ def _gen(results):
+                 yield False
+             raise StopIteration
+ 
+-
+         return _gen(r)
+diff --git a/sympy/logic/algorithms/pycosat_wrapper.py b/sympy/logic/algorithms/pycosat_wrapper.py
+index 6bff9d7c3c..eb0f58a36c 100644
+--- a/sympy/logic/algorithms/pycosat_wrapper.py
++++ b/sympy/logic/algorithms/pycosat_wrapper.py
+@@ -9,8 +9,8 @@ def pycosat_satisfiable(expr, all_models=False):
+         exprs.add_prop(expr)
+         expr = exprs
+ 
+-    # Return UNSAT when False (encoded as 0) is present in the CNF
+-    if {0} in expr.data:
++    # Return UNSAT when False (encoded as 0) or empty clause is present in the CNF
++    if {0} in expr.data or set() in expr.data:
+         if all_models:
+             return (f for f in [False])
+         return False
+@@ -20,7 +20,7 @@ def pycosat_satisfiable(expr, all_models=False):
+         result = (r != "UNSAT")
+         if not result:
+             return result
+-        return {expr.symbols[abs(lit) - 1]: lit > 0 for lit in r}
++        return {expr.symbols[abs(lit) - 1]: lit > 0 for lit in r} or {True: True}
+     else:
+         r = pycosat.itersolve(expr.data)
+         result = (r != "UNSAT")
+@@ -33,7 +33,7 @@ def _gen(results):
+             try:
+                 while True:
+                     sol = next(results)
+-                    yield {expr.symbols[abs(lit) - 1]: lit > 0 for lit in sol}
++                    yield {expr.symbols[abs(lit) - 1]: lit > 0 for lit in sol} or {True: True}
+                     satisfiable = True
+             except StopIteration:
+                 if not satisfiable:

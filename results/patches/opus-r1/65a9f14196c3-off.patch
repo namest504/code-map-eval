@@ -1,0 +1,136 @@
+diff --git a/django/db/backends/base/creation.py b/django/db/backends/base/creation.py
+index 5087f80b7e..859fb07ff5 100644
+--- a/django/db/backends/base/creation.py
++++ b/django/db/backends/base/creation.py
+@@ -372,21 +372,8 @@ class BaseDatabaseCreation:
+         test_app = test_name.split(".")[0]
+         # Importing a test app that isn't installed raises RuntimeError.
+         if test_app in settings.INSTALLED_APPS:
+-            try:
+-                test_frame = import_string(module_or_class_name)
+-            except ImportError:
+-                # import_string() can raise ImportError if a submodule's parent
+-                # module hasn't already been imported during test discovery.
+-                # This can happen in at least two cases:
+-                # 1. When running a subset of tests in a module, the test
+-                #    runner won't import tests in that module's other
+-                #    submodules.
+-                # 2. When the parallel test runner spawns workers with an empty
+-                #    import cache.
+-                test_to_mark = import_string(test_name)
+-                test_frame = sys.modules.get(test_to_mark.__module__)
+-            else:
+-                test_to_mark = getattr(test_frame, name_to_mark)
++            test_frame = import_string(module_or_class_name)
++            test_to_mark = getattr(test_frame, name_to_mark)
+             if skip_reason:
+                 setattr(test_frame, name_to_mark, skip(skip_reason)(test_to_mark))
+             else:
+diff --git a/django/utils/module_loading.py b/django/utils/module_loading.py
+index 28067e8d89..70f26d746e 100644
+--- a/django/utils/module_loading.py
++++ b/django/utils/module_loading.py
+@@ -5,7 +5,7 @@ from importlib import import_module
+ from importlib.util import find_spec as importlib_find
+ 
+ 
+-def cached_import(module_path, class_name):
++def cached_import(module_path):
+     # Check whether module is loaded and fully initialized.
+     if not (
+         (module := sys.modules.get(module_path))
+@@ -13,26 +13,39 @@ def cached_import(module_path, class_name):
+         and getattr(spec, "_initializing", False) is False
+     ):
+         module = import_module(module_path)
+-    return getattr(module, class_name)
++    return module
+ 
+ 
+ def import_string(dotted_path):
+     """
+-    Import a dotted module path and return the attribute/class designated by
+-    the last name in the path. Raise ImportError if the import failed.
++    Import a dotted module path and return the module or attribute/class
++    designated by the path. Raise ImportError if the import failed.
+     """
+-    try:
++    if "." not in dotted_path:
++        return cached_import(dotted_path)
++    else:
++        # Force a consistent state by eagerly importing the entire dotted path.
++        try:
++            cached_import(dotted_path)
++        except ImportError:
++            pass
++
+         module_path, class_name = dotted_path.rsplit(".", 1)
+-    except ValueError as err:
+-        raise ImportError("%s doesn't look like a module path" % dotted_path) from err
++        module = cached_import(module_path)
+ 
+-    try:
+-        return cached_import(module_path, class_name)
+-    except AttributeError as err:
+-        raise ImportError(
+-            'Module "%s" does not define a "%s" attribute/class'
+-            % (module_path, class_name)
+-        ) from err
++        # Attempt getattr first, which will return any named objects
++        # in a loaded module or a previously loaded submodule.
++        try:
++            import_target = getattr(module, class_name)
++        except AttributeError:
++            try:
++                import_target = cached_import(dotted_path)
++            except ImportError as err:
++                raise ImportError(
++                    'Module "%s" does not define a "%s" attribute/class'
++                    % (module_path, class_name)
++                ) from err
++        return import_target
+ 
+ 
+ def autodiscover_modules(*args, **kwargs):
+diff --git a/docs/ref/utils.txt b/docs/ref/utils.txt
+index 1c42784d13..e91f089f7d 100644
+--- a/docs/ref/utils.txt
++++ b/docs/ref/utils.txt
+@@ -824,9 +824,9 @@ Functions for working with Python modules.
+ 
+ .. function:: import_string(dotted_path)
+ 
+-    Imports a dotted module path and returns the attribute/class designated by
+-    the last name in the path. Raises ``ImportError`` if the import failed. For
+-    example::
++    Imports a dotted module path and returns the module or attribute/class
++    designated by the last name in the path. Raises ``ImportError`` if the
++    import failed. For example::
+ 
+         from django.utils.module_loading import import_string
+ 
+@@ -836,6 +836,10 @@ Functions for working with Python modules.
+ 
+         from django.core.exceptions import ValidationError
+ 
++    .. versionchanged:: 6.2
++
++        Support for importing modules and submodules was added.
++
+ ``django.utils.safestring``
+ ===========================
+ 
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index a25c012a37..8464fc90c9 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -238,7 +238,8 @@ URLs
+ Utilities
+ ~~~~~~~~~
+ 
+-* ...
++* :func:`~django.utils.module_loading.import_string` now supports importing
++  modules and submodules, e.g. ``import_string("django.utils")``.
+ 
+ Validators
+ ~~~~~~~~~~

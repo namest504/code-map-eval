@@ -1,0 +1,56 @@
+diff --git a/sympy/core/numbers.py b/sympy/core/numbers.py
+index 856a03b80f..c3696406b3 100644
+--- a/sympy/core/numbers.py
++++ b/sympy/core/numbers.py
+@@ -449,10 +449,13 @@ def ceiling(self):
+             (self.__class__.__name__))
+ 
+     def __floor__(self):
+-        return self.floor()
++        return int(self.floor())
+ 
+     def __ceil__(self):
+-        return self.ceiling()
++        return int(self.ceiling())
++
++    def __trunc__(self):
++        return int(self)
+ 
+     def _eval_conjugate(self):
+         return self
+@@ -949,11 +952,6 @@ def floor(self):
+     def ceiling(self):
+         return Integer(int(_to_int(_mpf_ceil(self._mpf_, self._prec))))
+ 
+-    def __floor__(self):
+-        return self.floor()
+-
+-    def __ceil__(self):
+-        return self.ceiling()
+ 
+     @property
+     def num(self):
+@@ -1606,11 +1604,6 @@ def floor(self):
+     def ceiling(self):
+         return -Integer(-self.p // self.q)
+ 
+-    def __floor__(self):
+-        return self.floor()
+-
+-    def __ceil__(self):
+-        return self.ceiling()
+ 
+     def __eq__(self, other):
+         try:
+@@ -1870,11 +1863,6 @@ def floor(self):
+     def ceiling(self):
+         return Integer(self.p)
+ 
+-    def __floor__(self):
+-        return self.floor()
+-
+-    def __ceil__(self):
+-        return self.ceiling()
+ 
+     def __neg__(self):
+         return Integer(-self.p)

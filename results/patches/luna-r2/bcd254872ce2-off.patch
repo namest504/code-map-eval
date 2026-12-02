@@ -1,0 +1,60 @@
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index 59f11c4ec..dc899a016 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -28,6 +28,17 @@ Plugins that import ``CallSpec2`` should update to ``CallSpec``. The old
+ ``CallSpec2`` alias remains available for now and will be removed in pytest 10.
+ 
+ 
++.. _terminalreporter-write-line-bytes:
++
++Passing ``bytes`` to ``TerminalReporter.write_line()``
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++.. deprecated:: 9.2
++
++Passing ``bytes`` to :meth:`~pytest.TerminalReporter.write_line` is deprecated.
++Pass a ``str`` instead. Passing bytes will become an error in pytest 10.
++
++
+ .. _fixture-nodeid-deprecated:
+ 
+ Passing ``baseid``/``nodeid`` strings to fixture registration APIs
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index a94aeb735..f51ec23b0 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -165,6 +165,11 @@ CALLSPEC2_RENAMED = UnformattedWarning(
+ )
+ 
+ 
++TERMINAL_WRITE_LINE_BYTES = PytestRemovedIn10Warning(
++    "Passing bytes to TerminalReporter.write_line() is deprecated, pass a str instead.\n"
++    "See https://docs.pytest.org/en/stable/deprecations.html#terminalreporter-write-line-bytes"
++)
++
+ def check_ispytest(ispytest: bool) -> None:
+     if not ispytest:
+         warn(PRIVATE.format(), stacklevel=3)
+diff --git a/src/_pytest/terminal.py b/src/_pytest/terminal.py
+index b77a649d2..6ddff9bbf 100644
+--- a/src/_pytest/terminal.py
++++ b/src/_pytest/terminal.py
+@@ -34,6 +34,7 @@ import pluggy
+ from _pytest import compat
+ from _pytest import nodes
+ from _pytest import timing
++from _pytest.deprecated import TERMINAL_WRITE_LINE_BYTES
+ from _pytest._code import ExceptionInfo
+ from _pytest._code.code import ExceptionRepr
+ from _pytest._io import TerminalWriter
+@@ -544,7 +545,8 @@ class TerminalReporter:
+         self._tw.flush()
+ 
+     def write_line(self, line: str | bytes, **markup: bool) -> None:
+-        if not isinstance(line, str):
++        if isinstance(line, bytes):
++            warnings.warn(TERMINAL_WRITE_LINE_BYTES, stacklevel=2)
+             line = str(line, errors="replace")
+         self.ensure_newline()
+         self._tw.line(line, **markup)

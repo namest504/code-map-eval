@@ -1,0 +1,80 @@
+diff --git a/django/core/checks/__init__.py b/django/core/checks/__init__.py
+index faca2a337d..7f2f21989d 100644
+--- a/django/core/checks/__init__.py
++++ b/django/core/checks/__init__.py
+@@ -20,6 +20,7 @@ import django.core.checks.commands  # NOQA isort:skip
+ import django.core.checks.compatibility.django_4_0  # NOQA isort:skip
+ import django.core.checks.database  # NOQA isort:skip
+ import django.core.checks.files  # NOQA isort:skip
++import django.core.checks.mail  # NOQA isort:skip
+ import django.core.checks.model_checks  # NOQA isort:skip
+ import django.core.checks.security.base  # NOQA isort:skip
+ import django.core.checks.security.csrf  # NOQA isort:skip
+diff --git a/django/core/checks/mail.py b/django/core/checks/mail.py
+new file mode 100644
+index 0000000000..cd905a5743
+--- /dev/null
++++ b/django/core/checks/mail.py
+@@ -0,0 +1,15 @@
++from django.conf import settings
++from django.core.checks import Tags, Warning, register
++from django.core.mail.handler import DEFAULT_MAILER_ALIAS
++
++
++@register(Tags.mail)
++def check_default_mailer_is_configured(app_configs, **kwargs):
++    if hasattr(settings, "MAILERS") and DEFAULT_MAILER_ALIAS not in settings.MAILERS:
++        return [
++            Warning(
++                "You must define a 'default' mailer in your MAILERS setting.",
++                id="mail.W001",
++            ),
++        ]
++    return []
+diff --git a/django/core/checks/registry.py b/django/core/checks/registry.py
+index 257dadac41..32657ce12c 100644
+--- a/django/core/checks/registry.py
++++ b/django/core/checks/registry.py
+@@ -17,6 +17,7 @@ class Tags:
+     compatibility = "compatibility"
+     database = "database"
+     files = "files"
++    mail = "mail"
+     models = "models"
+     security = "security"
+     signals = "signals"
+diff --git a/docs/ref/checks.txt b/docs/ref/checks.txt
+index 4627367823..47f90c7003 100644
+--- a/docs/ref/checks.txt
++++ b/docs/ref/checks.txt
+@@ -77,6 +77,7 @@ Django's system checks are organized using the following tags:
+ * ``async_support``: Checks asynchronous-related configuration.
+ * ``caches``: Checks cache related configuration.
+ * ``compatibility``: Flags potential problems with version upgrades.
++* ``mail``: Checks email-related configuration.
+ * ``commands``: Checks custom management commands related configuration.
+ * ``database``: Checks database-related configuration issues. Database checks
+   are not run by default because they do more than only static code analysis as
+@@ -136,6 +137,7 @@ configured:
+   is relative. Use an absolute path instead.
+ 
+ Database
++
+ --------
+ 
+ MySQL and MariaDB
+@@ -159,6 +161,14 @@ The following checks verify your setup for :doc:`/topics/files`:
+ * **files.E001**: The :setting:`FILE_UPLOAD_TEMP_DIR` setting refers to the
+   nonexistent directory ``<path>``.
+ 
++Email
++-----
++
++The following checks verify your :setting:`MAILERS` setting:
++
++* **mail.W001**: You must define a ``'default'`` mailer in your
++  :setting:`MAILERS` setting.
++
+ Model fields
+ ------------
+ 

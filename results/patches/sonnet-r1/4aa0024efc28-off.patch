@@ -1,0 +1,92 @@
+diff --git a/CHANGES.rst b/CHANGES.rst
+index e7f06fb7..06039d01 100644
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -134,6 +134,8 @@ Version 3.2.0
+ -   ``is_byte_range_valid`` is deprecated. ``Range.from_header``,
+     ``Range.make_content_range``, and ``ContentRange.from_header`` validate
+     their values. :issue:`3291`
++-   ``sansio.utils.get_content_length`` is deprecated. Use
++    ``Request.content_length`` instead.
+ -   ``redirect`` returns a ``303`` status code by default instead of ``302``.
+     This tells the client to always switch to ``GET``, rather than only
+     switching ``POST`` to ``GET``. This preserves the current behavior of
+diff --git a/src/werkzeug/sansio/request.py b/src/werkzeug/sansio/request.py
+index 7347d9eb..1cb0d789 100644
+--- a/src/werkzeug/sansio/request.py
++++ b/src/werkzeug/sansio/request.py
+@@ -26,7 +26,7 @@ from ..http import SecFetchSite
+ from ..user_agent import _UserAgent
+ from ..utils import cached_property
+ from .http import parse_cookie
+-from .utils import get_content_length
++from .utils import _get_content_length
+ from .utils import get_current_url
+ from .utils import get_host
+ 
+@@ -300,7 +300,7 @@ class Request:
+ 
+         An ``int``, or ``None`` if not set.
+         """
+-        return get_content_length(
++        return _get_content_length(
+             http_content_length=self.headers.get("Content-Length"),
+             http_transfer_encoding=self.headers.get("Transfer-Encoding"),
+         )
+diff --git a/src/werkzeug/sansio/utils.py b/src/werkzeug/sansio/utils.py
+index d6332b6f..d612d0c5 100644
+--- a/src/werkzeug/sansio/utils.py
++++ b/src/werkzeug/sansio/utils.py
+@@ -201,7 +201,7 @@ def get_current_url(
+     return uri_to_iri("".join(url))
+ 
+ 
+-def get_content_length(
++def _get_content_length(
+     http_content_length: str | None = None,
+     http_transfer_encoding: str | None = None,
+ ) -> int | None:
+@@ -212,6 +212,9 @@ def get_content_length(
+     :param http_content_length: The Content-Length HTTP header.
+     :param http_transfer_encoding: The Transfer-Encoding HTTP header.
+ 
++    .. deprecated:: 3.2
++        Will be removed in Werkzeug 4.0. Use ``Request.content_length`` instead.
++
+     .. versionadded:: 2.2
+     """
+     if (
+@@ -224,3 +227,20 @@ def get_content_length(
+         return max(0, _plain_int(http_content_length))
+     except ValueError:
+         return 0
++
++
++if t.TYPE_CHECKING:
++
++    def __getattr__(name: str) -> t.Any:
++        import warnings
++
++        if name == "get_content_length":
++            warnings.warn(
++                "The 'get_content_length' function is deprecated and will be removed in"
++                " Werkzeug 4.0. Use 'Request.content_length' instead.",
++                DeprecationWarning,
++                stacklevel=2,
++            )
++            return _get_content_length
++
++        raise AttributeError(name)
+diff --git a/src/werkzeug/wsgi.py b/src/werkzeug/wsgi.py
+index 8a38ad29..29e9afea 100644
+--- a/src/werkzeug/wsgi.py
++++ b/src/werkzeug/wsgi.py
+@@ -137,7 +137,7 @@ def get_content_length(environ: WSGIEnvironment) -> int | None:
+ 
+     .. versionadded:: 0.9
+     """
+-    return _sansio_utils.get_content_length(
++    return _sansio_utils._get_content_length(
+         http_content_length=environ.get("CONTENT_LENGTH"),
+         http_transfer_encoding=environ.get("HTTP_TRANSFER_ENCODING"),
+     )

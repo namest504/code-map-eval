@@ -1,0 +1,59 @@
+diff --git a/django/utils/xmlutils.py b/django/utils/xmlutils.py
+index 5c65e580ed..bc35e0609d 100644
+--- a/django/utils/xmlutils.py
++++ b/django/utils/xmlutils.py
+@@ -2,12 +2,16 @@
+ Utilities for XML generation/parsing.
+ """
+ 
+-import re
+ from xml.sax.saxutils import XMLGenerator
+ 
++from django.utils.regex_helper import _lazy_re_compile
++
++_xml_control_chars_re = _lazy_re_compile(r"[\x00-\x08\x0B-\x0C\x0E-\x1F]")
++
+ 
+ class UnserializableContentError(ValueError):
+-    pass
++    def __init__(self, msg="Control characters are not supported in XML 1.0"):
++        super().__init__(msg)
+ 
+ 
+ class SimplerXMLGenerator(XMLGenerator):
+@@ -21,15 +25,16 @@ class SimplerXMLGenerator(XMLGenerator):
+         self.endElement(name)
+ 
+     def characters(self, content):
+-        if content and re.search(r"[\x00-\x08\x0B-\x0C\x0E-\x1F]", content):
++        if content and _xml_control_chars_re.search(content):
+             # Fail loudly when content has control chars (unsupported in XML
+             # 1.0) See https://www.w3.org/International/questions/qa-controls
+-            raise UnserializableContentError(
+-                "Control characters are not supported in XML 1.0"
+-            )
++            raise UnserializableContentError
+         XMLGenerator.characters(self, content)
+ 
+     def startElement(self, name, attrs):
++        for value in attrs.values():
++            if isinstance(value, str) and _xml_control_chars_re.search(value):
++                raise UnserializableContentError
+         # Sort attrs for a deterministic output.
+         sorted_attrs = dict(sorted(attrs.items())) if attrs else attrs
+         super().startElement(name, sorted_attrs)
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index f25dd80d08..9c1abc4877 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -267,6 +267,10 @@ Miscellaneous
+   ``datetime.datetime(2000, 1, 1, 0, 0, 0, 1)`` now serializes to
+   ``"2000-01-01T00:00:00"`` rather than ``"2000-01-01T00:00:00.000"``.
+ 
++* The XML serializer and syndication feeds now raise ``ValueError`` when an
++  XML attribute value contains control characters that are not allowed in XML
++  1.0, as they already did for element content.
++
+ .. _deprecated-features-6.2:
+ 
+ Features deprecated in 6.2

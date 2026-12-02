@@ -1,0 +1,126 @@
+diff --git a/django/db/backends/base/features.py b/django/db/backends/base/features.py
+index 6770c177c1..80b34b9af9 100644
+--- a/django/db/backends/base/features.py
++++ b/django/db/backends/base/features.py
+@@ -351,6 +351,8 @@ class BaseDatabaseFeatures:
+     supports_primitives_in_json_field = True
+     # Is there a true datatype for JSON?
+     has_native_json_field = False
++    # Is there a true datatype for booleans?
++    has_native_boolean_field = False
+     # Does the backend use PostgreSQL-style JSON operators like '->'?
+     has_json_operators = False
+     # Does the backend support __contains and __contained_by lookups for
+diff --git a/django/db/backends/base/operations.py b/django/db/backends/base/operations.py
+index 29ef7d93d1..db45d6922e 100644
+--- a/django/db/backends/base/operations.py
++++ b/django/db/backends/base/operations.py
+@@ -8,8 +8,10 @@ import sqlparse
+ 
+ from django.conf import settings
+ from django.db import NotSupportedError, models, transaction
+-from django.db.models.expressions import Col
++from django.db.models import Exists, ExpressionWrapper, Lookup
++from django.db.models.expressions import Col, RawSQL
+ from django.db.models.fields.composite import CompositePrimaryKey
++from django.db.models.sql.where import WhereNode
+ from django.utils import timezone
+ from django.utils.duration import duration_microseconds
+ from django.utils.encoding import force_str
+@@ -716,10 +718,25 @@ class BaseDatabaseOperations:
+ 
+     def conditional_expression_supported_in_where_clause(self, expression):
+         """
+-        Return True, if the conditional expression is supported in the WHERE
+-        clause.
+-        """
+-        return True
++        Return True, if the conditional expression is directly supported in the
++        WHERE clause.
++        """
++        # If the backend supports native boolean field it can accept any
++        # direct conditional expression usage.
++        if self.connection.features.has_native_boolean_field:
++            return True
++        # Most backends support direct EXISTS and lookups usage.
++        if isinstance(expression, (Exists, Lookup, WhereNode)):
++            return True
++        # Nested expression wrappers should be unwrapped.
++        if isinstance(expression, ExpressionWrapper) and expression.conditional:
++            return self.conditional_expression_supported_in_where_clause(
++                expression.expression
++            )
++        # Trust that direct usage of RawSQL can be used by itself.
++        if isinstance(expression, RawSQL) and expression.conditional:
++            return True
++        return False
+ 
+     def combine_expression(self, connector, sub_expressions):
+         """
+diff --git a/django/db/backends/oracle/operations.py b/django/db/backends/oracle/operations.py
+index 802f27a3c6..d946e37fac 100644
+--- a/django/db/backends/oracle/operations.py
++++ b/django/db/backends/oracle/operations.py
+@@ -6,14 +6,7 @@ from django.conf import settings
+ from django.db import NotSupportedError
+ from django.db.backends.base.operations import BaseDatabaseOperations
+ from django.db.backends.utils import split_tzname_delta, strip_quotes, truncate_name
+-from django.db.models import (
+-    AutoField,
+-    Exists,
+-    ExpressionWrapper,
+-    Lookup,
+-)
+-from django.db.models.expressions import RawSQL
+-from django.db.models.sql.where import WhereNode
++from django.db.models import AutoField
+ from django.utils import timezone
+ from django.utils.encoding import force_bytes, force_str
+ from django.utils.functional import cached_property
+@@ -705,21 +698,6 @@ END;
+             )
+         return super().subtract_temporals(internal_type, lhs, rhs)
+ 
+-    def conditional_expression_supported_in_where_clause(self, expression):
+-        """
+-        Oracle supports only EXISTS(...) or filters in the WHERE clause, others
+-        must be compared with True.
+-        """
+-        if isinstance(expression, (Exists, Lookup, WhereNode)):
+-            return True
+-        if isinstance(expression, ExpressionWrapper) and expression.conditional:
+-            return self.conditional_expression_supported_in_where_clause(
+-                expression.expression
+-            )
+-        if isinstance(expression, RawSQL) and expression.conditional:
+-            return True
+-        return False
+-
+     def format_json_path_numeric_index(self, num):
+         if num < 0:
+             return "[last-%s]" % abs(num + 1)  # Indexing is zero-based.
+diff --git a/django/db/backends/postgresql/features.py b/django/db/backends/postgresql/features.py
+index d3fae82a10..9d9e95887b 100644
+--- a/django/db/backends/postgresql/features.py
++++ b/django/db/backends/postgresql/features.py
+@@ -16,6 +16,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     has_native_uuid_field = True
+     has_native_duration_field = True
+     has_native_json_field = True
++    has_native_boolean_field = True
+     can_defer_constraint_checks = True
+     has_select_for_update = True
+     has_select_for_update_nowait = True
+diff --git a/docs/releases/6.0.7.txt b/docs/releases/6.0.7.txt
+index 9addb28b40..d83fc6a973 100644
+--- a/docs/releases/6.0.7.txt
++++ b/docs/releases/6.0.7.txt
+@@ -9,4 +9,7 @@ Django 6.0.7 fixes several bugs in 6.0.6.
+ Bugfixes
+ ========
+ 
+-* ...
++* Fixed a regression where ``exact`` lookups of ``BooleanField`` against
++  ``True`` or ``False`` were compiled without comparing to the literal value on
++  SQLite and other databases without a native boolean type, preventing the use
++  of indexes (:ticket:`36492`).

@@ -1,0 +1,31 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index ef188783d4..4972f29d61 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1052,6 +1052,11 @@ class SQLCompiler:
+             for target in targets:
+                 if name in self.query.annotation_select:
+                     result.append(self.connection.ops.quote_name(name))
++                elif name in self.query.annotations:
++                    raise FieldError(
++                        f"Cannot select the {name!r} alias. Use annotate() to "
++                        "promote it."
++                    )
+                 else:
+                     r, p = self.compile(transform_function(target, alias))
+                     result.append(r)
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index adf0663beb..e3b97ec425 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -1800,8 +1800,8 @@ class Query(BaseExpression):
+                     raise FieldDoesNotExist
+                 field = opts.get_field(name)
+             except FieldDoesNotExist:
+-                if name in self.annotation_select:
+-                    field = self.annotation_select[name].output_field
++                if name in self.annotations:
++                    field = self.annotations[name].output_field
+                 elif name in self._filtered_relations and pos == 0:
+                     filtered_relation = self._filtered_relations[name]
+                     if LOOKUP_SEP in filtered_relation.relation_name:

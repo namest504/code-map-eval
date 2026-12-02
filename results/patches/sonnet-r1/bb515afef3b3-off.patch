@@ -1,0 +1,65 @@
+diff --git a/sympy/core/basic.py b/sympy/core/basic.py
+index 8ea5aa6fdd..bf69b540c8 100644
+--- a/sympy/core/basic.py
++++ b/sympy/core/basic.py
+@@ -1194,7 +1194,7 @@ def sympify_new(new) -> Basic:
+                 # using d*m so Subs will be used on dummy variables
+                 # in things like Derivative(f(x, y), x) in which x
+                 # is both free and bound
+-                rv = rv._subs(old, d*m, **kwargs)
++                rv = rv._subs(old, d*m, original_new=new, **kwargs)
+                 if not isinstance(rv, Basic):
+                     break
+                 reps[d] = new
+diff --git a/sympy/core/function.py b/sympy/core/function.py
+index e39abc0b16..5ad8900e87 100644
+--- a/sympy/core/function.py
++++ b/sympy/core/function.py
+@@ -2206,6 +2206,47 @@ def _eval_evalf(self, prec):
+         return self.func(self.args[0], self.args[1].evalf(n=prec_to_dps(prec)))
+ 
+ 
++    def _subs(self, old, new, **hints):
++        from .symbol import Dummy
++        from .traversal import preorder_traversal
++
++        capture_new = hints.get('original_new', new)
++
++        if old in self.variables:
++            return self
++
++        if old.is_Symbol and old not in self.free_symbols:
++            return self
++
++        if not capture_new.free_symbols or not self.has(*capture_new.free_symbols):
++            return super()._subs(old, new, **hints)
++
++        # Probe where substitution actually takes place.
++        probe = Dummy('probe', commutative=new.is_commutative is not False)
++        inner_hints = {k: v for k, v in hints.items()
++                       if k != 'original_new'}
++        marked = super()._subs(old, probe, **inner_hints)
++
++        if not marked.has(probe):
++            return super()._subs(old, new, **hints)
++
++        # Give every binding a unique identity.
++        f, restore = marked._bound_dummies()
++
++        # Protect bindings whose scopes contain the replacement.
++        for node in preorder_traversal(f):
++            if not hasattr(node, 'bound_symbols') or not node.has(probe):
++                continue
++            for d in node.bound_symbols:
++                if d in restore and restore[d] in capture_new.free_symbols:
++                    v = restore[d]
++                    restore[d] = Dummy(v.name, commutative=v.is_commutative)
++
++        # Restore safe bindings before inserting the replacement.
++        return f.xreplace(restore).xreplace({probe: new})
++
++
++
+ class Subs(Expr):
+     """
+     Represents unevaluated substitutions of an expression.

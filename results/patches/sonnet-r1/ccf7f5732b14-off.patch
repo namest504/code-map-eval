@@ -1,0 +1,171 @@
+diff --git a/sympy/core/add.py b/sympy/core/add.py
+index 9e396869b1..a52859de33 100644
+--- a/sympy/core/add.py
++++ b/sympy/core/add.py
+@@ -37,6 +37,28 @@ def _could_extract_minus_sign(expr):
+     return bool(expr.sort_key() < (-expr).sort_key())
+ 
+ 
++_monotonic_sign_active = set()
++
++
++def _monotonic_sign_once(expr):
++    """Return ``_monotonic_sign(expr)``, or None if that is already being
++    computed further up the call stack.
++
++    ``_monotonic_sign`` queries assumptions of ``expr.diff(x)``, and those
++    can in turn compare subexpressions with numbers, which asks for the sign
++    of ``expr`` (or ``-expr``) again, e.g. for ``sqrt(x) - 1``. Giving up on
++    the re-entrant call breaks that cycle.
++    """
++    if expr in _monotonic_sign_active:
++        return None
++    from .exprtools import _monotonic_sign
++    _monotonic_sign_active.add(expr)
++    try:
++        return _monotonic_sign(expr)
++    finally:
++        _monotonic_sign_active.discard(expr)
++
++
+ def _addsort(args):
+     # in-place sorting of args
+     args.sort(key=_args_sortkey)
+@@ -780,14 +802,13 @@ def _eval_is_extended_positive(self):
+             return super()._eval_is_extended_positive()
+         c, a = self.as_coeff_Add()
+         if not c.is_zero:
+-            from .exprtools import _monotonic_sign
+-            v = _monotonic_sign(a)
++            v = _monotonic_sign_once(a)
+             if v is not None:
+                 s = v + c
+                 if s != self and s.is_extended_positive and a.is_extended_nonnegative:
+                     return True
+                 if len(self.free_symbols) == 1:
+-                    v = _monotonic_sign(self)
++                    v = _monotonic_sign_once(self)
+                     if v is not None and v != self and v.is_extended_positive:
+                         return True
+         pos = nonneg = nonpos = unknown_sign = False
+@@ -831,14 +852,13 @@ def _eval_is_extended_nonnegative(self):
+         if not self.is_number:
+             c, a = self.as_coeff_Add()
+             if not c.is_zero and a.is_extended_nonnegative:
+-                from .exprtools import _monotonic_sign
+-                v = _monotonic_sign(a)
++                v = _monotonic_sign_once(a)
+                 if v is not None:
+                     s = v + c
+                     if s != self and s.is_extended_nonnegative:
+                         return True
+                     if len(self.free_symbols) == 1:
+-                        v = _monotonic_sign(self)
++                        v = _monotonic_sign_once(self)
+                         if v is not None and v != self and v.is_extended_nonnegative:
+                             return True
+ 
+@@ -846,14 +866,13 @@ def _eval_is_extended_nonpositive(self):
+         if not self.is_number:
+             c, a = self.as_coeff_Add()
+             if not c.is_zero and a.is_extended_nonpositive:
+-                from .exprtools import _monotonic_sign
+-                v = _monotonic_sign(a)
++                v = _monotonic_sign_once(a)
+                 if v is not None:
+                     s = v + c
+                     if s != self and s.is_extended_nonpositive:
+                         return True
+                     if len(self.free_symbols) == 1:
+-                        v = _monotonic_sign(self)
++                        v = _monotonic_sign_once(self)
+                         if v is not None and v != self and v.is_extended_nonpositive:
+                             return True
+ 
+@@ -862,14 +881,13 @@ def _eval_is_extended_negative(self):
+             return super()._eval_is_extended_negative()
+         c, a = self.as_coeff_Add()
+         if not c.is_zero:
+-            from .exprtools import _monotonic_sign
+-            v = _monotonic_sign(a)
++            v = _monotonic_sign_once(a)
+             if v is not None:
+                 s = v + c
+                 if s != self and s.is_extended_negative and a.is_extended_nonpositive:
+                     return True
+                 if len(self.free_symbols) == 1:
+-                    v = _monotonic_sign(self)
++                    v = _monotonic_sign_once(self)
+                     if v is not None and v != self and v.is_extended_negative:
+                         return True
+         neg = nonpos = nonneg = unknown_sign = False
+diff --git a/sympy/core/exprtools.py b/sympy/core/exprtools.py
+index 286d81957f..5cbfdf6443 100644
+--- a/sympy/core/exprtools.py
++++ b/sympy/core/exprtools.py
+@@ -23,7 +23,7 @@
+ from collections import defaultdict
+ 
+ 
+-_eps = Dummy(positive=True)
++_eps = Dummy('eps', positive=True)
+ 
+ 
+ def _isnumber(i):
+@@ -46,7 +46,8 @@ def _monotonic_sign(self):
+       of values for the variables.
+     - M(x, y, ...) + A: a monomial M whose factors are all signed and a constant, A.
+     - A/M(x, y, ...) + B: the inverse of a monomial and constants A and B.
+-    - P(x): a univariate polynomial
++    - F(x): a univariate expression that is monotonic over the known range of x,
++      or a polynomial whose extrema can be determined.
+ 
+     Examples
+     ========
+@@ -106,7 +107,7 @@ def _monotonic_sign(self):
+             return S.Zero
+         return None
+ 
+-    # univariate polynomial
++    # univariate
+     free = self.free_symbols
+     if len(free) == 1:
+         if self.is_polynomial():
+@@ -152,6 +153,37 @@ def _monotonic_sign(self):
+                         else:
+                             return Dummy('npos', nonpositive=True)
+         else:
++            x = next(iter(free))
++            x0 = _monotonic_sign(x)
++
++            if x0 not in (None, _eps, -_eps):
++                d = self.diff(x)
++                y = self.subs(x, x0)
++
++                if x.is_nonnegative:
++                    if d.is_positive:
++                        if y.is_positive:
++                            return y
++                        if y.is_zero:
++                            return Dummy('nneg', nonnegative=True)
++                    elif d.is_negative:
++                        if y.is_negative:
++                            return y
++                        if y.is_zero:
++                            return Dummy('npos', nonpositive=True)
++
++                elif x.is_nonpositive:
++                    if d.is_positive:
++                        if y.is_negative:
++                            return y
++                        if y.is_zero:
++                            return Dummy('npos', nonpositive=True)
++                    elif d.is_negative:
++                        if y.is_positive:
++                            return y
++                        if y.is_zero:
++                            return Dummy('nneg', nonnegative=True)
++
+             n, d = self.as_numer_denom()
+             den = None
+             if n.is_number:

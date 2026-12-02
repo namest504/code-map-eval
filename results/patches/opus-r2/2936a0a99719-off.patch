@@ -1,0 +1,47 @@
+diff --git a/django/contrib/admin/utils.py b/django/contrib/admin/utils.py
+index 34f53a4df2..38aa98b6bd 100644
+--- a/django/contrib/admin/utils.py
++++ b/django/contrib/admin/utils.py
+@@ -372,7 +372,7 @@ def label_for_field(name, model, model_admin=None, return_attr=False, form=None)
+     except FieldDoesNotExist:
+         if name == "__str__":
+             label = str(model._meta.verbose_name)
+-            attr = str
++            attr = model.__str__
+         else:
+             if callable(name):
+                 attr = name
+diff --git a/docs/ref/contrib/admin/index.txt b/docs/ref/contrib/admin/index.txt
+index 0243c2b980..ab87019863 100644
+--- a/docs/ref/contrib/admin/index.txt
++++ b/docs/ref/contrib/admin/index.txt
+@@ -736,6 +736,14 @@ subclass::
+ 
+           list_display = ["__str__", "some_other_field"]
+ 
++      Like any other model method, ``__str__()`` can be decorated with
++      :func:`~django.contrib.admin.display` to set its ``ordering`` (see
++      below).
++
++      .. versionchanged:: 6.2
++
++          Support for sorting by ``__str__()`` was added.
++
+     * Usually, elements of ``list_display`` that aren't actual database
+       fields can't be used in sorting (because Django does all the sorting
+       at the database level).
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index d04c8a3be4..d82bd1a734 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -37,7 +37,9 @@ Minor features
+ :mod:`django.contrib.admin`
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 
+-* ...
++* The ``"__str__"`` entry of :attr:`.ModelAdmin.list_display` can now be
++  sorted when the model's ``__str__()`` method is decorated with
++  :func:`~django.contrib.admin.display` using the ``ordering`` argument.
+ 
+ :mod:`django.contrib.admindocs`
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

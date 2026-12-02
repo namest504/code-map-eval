@@ -1,0 +1,117 @@
+diff --git a/django/db/migrations/serializer.py b/django/db/migrations/serializer.py
+index 17dc95fe6e..8d361e00a2 100644
+--- a/django/db/migrations/serializer.py
++++ b/django/db/migrations/serializer.py
+@@ -18,6 +18,7 @@ from django.db.migrations.operations.base import Operation
+ from django.db.migrations.utils import COMPILED_REGEX_TYPE, RegexObject
+ from django.db.models.deletion import DatabaseOnDelete
+ from django.utils.functional import LazyObject, Promise
++from django.utils.module_loading import qualname
+ from django.utils.version import get_docs_version
+ 
+ FUNCTION_TYPES = (types.FunctionType, types.BuiltinFunctionType, types.MethodType)
+@@ -202,14 +203,15 @@ class FunctionTypeSerializer(BaseSerializer):
+ 
+         module_name = self.value.__module__
+ 
+-        if "<" not in self.value.__qualname__:  # Qualname can include <locals>
+-            return "%s.%s" % (module_name, self.value.__qualname__), {
+-                "import %s" % self.value.__module__
+-            }
++        try:
++            name = qualname(self.value)
++        except ValueError as e:
++            raise ValueError(
++                "Could not find function %s in %s.\n"
++                % (self.value.__name__, module_name)
++            ) from e
+ 
+-        raise ValueError(
+-            "Could not find function %s in %s.\n" % (self.value.__name__, module_name)
+-        )
++        return name, {"import %s" % module_name}
+ 
+ 
+ class FunctoolsPartialSerializer(BaseSerializer):
+@@ -342,9 +344,7 @@ class TypeSerializer(BaseSerializer):
+             if module == builtins.__name__:
+                 return self.value.__name__, set()
+             else:
+-                return "%s.%s" % (module, self.value.__qualname__), {
+-                    "import %s" % module
+-                }
++                return qualname(self.value), {"import %s" % module}
+ 
+ 
+ class UUIDSerializer(BaseSerializer):
+diff --git a/django/utils/module_loading.py b/django/utils/module_loading.py
+index 70f26d746e..647853b7c8 100644
+--- a/django/utils/module_loading.py
++++ b/django/utils/module_loading.py
+@@ -48,6 +48,26 @@ def import_string(dotted_path):
+         return import_target
+ 
+ 
++def qualname(obj):
++    """
++    Return the fully qualified dotted path of a class or function, i.e. the
++    path that import_string() would accept to import it. Raise ValueError if
++    the object isn't importable, e.g. if it's defined in a local scope or is a
++    lambda.
++    """
++    module = getattr(obj, "__module__", None)
++    obj_qualname = getattr(obj, "__qualname__", None)
++    if module is None or obj_qualname is None:
++        raise ValueError("Cannot determine the qualified name of %r." % obj)
++    # __qualname__ can include <locals> or <lambda>.
++    if "<" in obj_qualname:
++        raise ValueError(
++            "Cannot determine the qualified name of %r as it's not importable."
++            % obj
++        )
++    return "%s.%s" % (module, obj_qualname)
++
++
+ def autodiscover_modules(*args, **kwargs):
+     """
+     Auto-discover INSTALLED_APPS modules and fail silently when
+diff --git a/docs/ref/utils.txt b/docs/ref/utils.txt
+index 08a264c1e0..9e3a5ebb3e 100644
+--- a/docs/ref/utils.txt
++++ b/docs/ref/utils.txt
+@@ -842,6 +842,21 @@ Functions for working with Python modules.
+         Support for importing modules was added, along with deterministic
+         handling for ambiguous cases.
+ 
++.. function:: qualname(obj)
++
++    .. versionadded:: 6.2
++
++    Returns the fully qualified dotted path of a class or function, i.e. the
++    path that :func:`import_string` accepts to import it. For example::
++
++        >>> from django.core.exceptions import ValidationError
++        >>> from django.utils.module_loading import qualname
++        >>> qualname(ValidationError)
++        'django.core.exceptions.ValidationError'
++
++    Raises :exc:`ValueError` if the object can't be imported by its path, such
++    as a class or function defined inside another function, or a lambda.
++
+ ``django.utils.safestring``
+ ===========================
+ 
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index 4631c9dd2c..e3f9776cd9 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -258,7 +258,8 @@ Utilities
+   top-level modules did not work, and submodules only worked if already
+   imported.
+ 
+-* ...
++* The new :func:`.utils.module_loading.qualname` function returns the fully
++  qualified dotted path of a class or function.
+ 
+ Validators
+ ~~~~~~~~~~

@@ -1,0 +1,88 @@
+diff --git a/django/db/backends/base/features.py b/django/db/backends/base/features.py
+index c9e78b5746..9f00dcfc35 100644
+--- a/django/db/backends/base/features.py
++++ b/django/db/backends/base/features.py
+@@ -450,6 +450,7 @@ class BaseDatabaseFeatures:
+     ]
+ 
+     supports_uuid4_function = False
++    supports_uuid4_function_in_default = False
+     supports_uuid7_function = False
+     supports_uuid7_function_shift = False
+ 
+diff --git a/django/db/backends/mysql/features.py b/django/db/backends/mysql/features.py
+index e7970cb063..24a8675c01 100644
+--- a/django/db/backends/mysql/features.py
++++ b/django/db/backends/mysql/features.py
+@@ -237,6 +237,10 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+             return self.connection.mysql_version >= (11, 7)
+         return False
+ 
++    supports_uuid4_function_in_default = property(
++        operator.attrgetter("supports_uuid4_function")
++    )
++
+     @cached_property
+     def supports_uuid7_function(self):
+         if self.connection.mysql_is_mariadb:
+diff --git a/django/db/backends/postgresql/features.py b/django/db/backends/postgresql/features.py
+index b4a2575475..eb7e885b9b 100644
+--- a/django/db/backends/postgresql/features.py
++++ b/django/db/backends/postgresql/features.py
+@@ -80,6 +80,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     test_now_utc_template = "STATEMENT_TIMESTAMP() AT TIME ZONE 'UTC'"
+     insert_test_table_with_defaults = "INSERT INTO {} DEFAULT VALUES"
+     supports_uuid4_function = True
++    supports_uuid4_function_in_default = True
+ 
+     @cached_property
+     def supports_uuid7_function(self):
+diff --git a/django/db/backends/sqlite3/features.py b/django/db/backends/sqlite3/features.py
+index ed24341b5e..9d169569c4 100644
+--- a/django/db/backends/sqlite3/features.py
++++ b/django/db/backends/sqlite3/features.py
+@@ -61,6 +61,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     can_return_rows_from_bulk_insert = True
+     can_return_rows_from_update = True
+     supports_uuid4_function = True
++    supports_uuid4_function_in_default = True
+ 
+     @cached_property
+     def supports_uuid7_function(self):
+diff --git a/tests/inline_formsets/models.py b/tests/inline_formsets/models.py
+index ccada27e4c..af6680cec2 100644
+--- a/tests/inline_formsets/models.py
++++ b/tests/inline_formsets/models.py
+@@ -27,7 +27,7 @@ class ParentUUIDPk(models.Model):
+ 
+     class Meta:
+         required_db_features = {
+-            "supports_uuid4_function",
++            "supports_uuid4_function_in_default",
+             "supports_expression_defaults",
+         }
+ 
+@@ -38,7 +38,7 @@ class ChildUUIDPk(models.Model):
+ 
+     class Meta:
+         required_db_features = {
+-            "supports_uuid4_function",
++            "supports_uuid4_function_in_default",
+             "supports_expression_defaults",
+         }
+ 
+diff --git a/tests/inline_formsets/tests.py b/tests/inline_formsets/tests.py
+index 78456ec514..3ef1e6e04d 100644
+--- a/tests/inline_formsets/tests.py
++++ b/tests/inline_formsets/tests.py
+@@ -113,7 +113,9 @@ class DeletionTests(TestCase):
+             obj.save()
+         self.assertEqual(school.child_set.count(), 1)
+ 
+-    @skipUnlessDBFeature("supports_uuid4_function", "supports_expression_defaults")
++    @skipUnlessDBFeature(
++        "supports_uuid4_function_in_default", "supports_expression_defaults"
++    )
+     def test_add_form_uuid_pk(self):
+         ChildFormSet = inlineformset_factory(ParentUUIDPk, ChildUUIDPk, fields=["name"])
+         data = {

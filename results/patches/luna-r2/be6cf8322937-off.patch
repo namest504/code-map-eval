@@ -1,0 +1,26 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index ef188783d4..e7de3ff716 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1052,6 +1052,11 @@ class SQLCompiler:
+             for target in targets:
+                 if name in self.query.annotation_select:
+                     result.append(self.connection.ops.quote_name(name))
++                elif name in self.query.annotations:
++                    raise FieldError(
++                        f"Cannot select the {name!r} alias. Use annotate() to "
++                        "promote it."
++                    )
+                 else:
+                     r, p = self.compile(transform_function(target, alias))
+                     result.append(r)
+@@ -1069,6 +1074,9 @@ class SQLCompiler:
+         name, order = get_order_dir(name, default_order)
+         descending = order == "DESC"
+         pieces = name.split(LOOKUP_SEP)
++        if len(pieces) > 1 and pieces[0] in self.query.annotations:
++            expression = self.query.resolve_ref(name)
++            return [(OrderBy(expression, descending=descending), False)]
+         (
+             field,
+             targets,

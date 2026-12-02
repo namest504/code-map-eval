@@ -1,0 +1,38 @@
+diff --git a/django/contrib/admin/templatetags/admin_list.py b/django/contrib/admin/templatetags/admin_list.py
+index a6adafabbe..aafbae9d90 100644
+--- a/django/contrib/admin/templatetags/admin_list.py
++++ b/django/contrib/admin/templatetags/admin_list.py
+@@ -16,7 +16,7 @@ from django.contrib.admin.views.main import (
+     PAGE_VAR,
+     SEARCH_VAR,
+ )
+-from django.core.exceptions import ObjectDoesNotExist
++from django.core.exceptions import FieldDoesNotExist, ObjectDoesNotExist
+ from django.db import models
+ from django.db.models.constants import LOOKUP_SEP
+ from django.template import Library
+@@ -226,6 +226,12 @@ def items_for_result(cl, result, form):
+             empty_value_display = getattr(
+                 attr, "empty_value_display", empty_value_display
+             )
++            # Find boolean fields on relations.
++            if f is None and isinstance(field_name, str) and LOOKUP_SEP in field_name:
++                try:
++                    f = get_fields_from_path(cl.model, field_name)[-1]
++                except FieldDoesNotExist:
++                    pass  # e.g. __str__
+             if f is None or f.auto_created:
+                 if field_name == "action_checkbox":
+                     row_classes = ["action-checkbox"]
+diff --git a/docs/releases/6.0.8.txt b/docs/releases/6.0.8.txt
+index 4f05b218da..cde7a8d280 100644
+--- a/docs/releases/6.0.8.txt
++++ b/docs/releases/6.0.8.txt
+@@ -11,4 +11,6 @@ bugs in 6.0.7.
+ Bugfixes
+ ========
+ 
+-* ...
++* Fixed a crash in Django 6.0 when using second-degree relations, such as
++  ``"author__publisher__name"``, in :attr:`.ModelAdmin.list_display`
++  (:ticket:`37230`).

@@ -1,0 +1,129 @@
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 2d3f520e27..bc881fced9 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -47,8 +47,8 @@ from django.db.models.utils import (
+ )
+ from django.utils import timezone
+ from django.utils.deprecation import (
+-    RemovedInDjango71Warning,
+     RemovedInDjango2028Warning,
++    RemovedInDjango2029Warning,
+     warn_about_external_use,
+ )
+ from django.utils.functional import cached_property
+@@ -632,7 +632,7 @@ class QuerySet(AltersData):
+         """
+         if chunk_size is None:
+             if self._prefetch_related_lookups:
+-                # RemovedInDjango71Warning: Replace the warning with:
++                # RemovedInDjango2029Warning: Replace the warning with:
+                 # raise ValueError(
+                 #     "chunk_size must be provided when using "
+                 #     "QuerySet.aiterator() after prefetch_related()."
+@@ -640,11 +640,11 @@ class QuerySet(AltersData):
+                 warnings.warn(
+                     "Using QuerySet.aiterator() after prefetch_related() without "
+                     "providing a chunk_size is deprecated and will raise a "
+-                    "ValueError in Django 7.1.",
+-                    category=RemovedInDjango71Warning,
++                    "ValueError in Django 2029.",
++                    category=RemovedInDjango2029Warning,
+                     skip_file_prefixes=django_file_prefixes(),
+                 )
+-                # RemovedInDjango71Warning: When the deprecation ends, remove.
++                # RemovedInDjango2029Warning: Remove when the deprecation ends.
+                 chunk_size = 2000
+         elif chunk_size <= 0:
+             raise ValueError("Chunk size must be strictly positive.")
+diff --git a/django/http/response.py b/django/http/response.py
+index c4ed512060..b1d70b4047 100644
+--- a/django/http/response.py
++++ b/django/http/response.py
+@@ -20,7 +20,7 @@ from django.core.serializers.json import DjangoJSONEncoder
+ from django.http.cookie import SimpleCookie
+ from django.utils import timezone
+ from django.utils.datastructures import CaseInsensitiveMapping
+-from django.utils.deprecation import RemovedInDjango71Warning
++from django.utils.deprecation import RemovedInDjango2029Warning
+ from django.utils.encoding import iri_to_uri
+ from django.utils.functional import cached_property
+ from django.utils.http import (
+@@ -757,22 +757,22 @@ class JsonResponse(HttpResponse):
+         self,
+         data,
+         encoder=DjangoJSONEncoder,
+-        # RemovedInDjango71Warning: Remove the safe parameter from here and
++        # RemovedInDjango2029Warning: Remove the safe parameter from here and
+         # the docstring.
+         safe=None,
+         json_dumps_params=None,
+         **kwargs,
+     ):
+-        # RemovedInDjango71Warning.
++        # RemovedInDjango2029Warning.
+         if safe is None:
+             safe = False
+         else:
+             warnings.warn(
+                 "The safe parameter is deprecated.",
+-                category=RemovedInDjango71Warning,
++                category=RemovedInDjango2029Warning,
+                 skip_file_prefixes=django_file_prefixes(),
+             )
+-        # RemovedInDjango71Warning.
++        # RemovedInDjango2029Warning.
+         if safe and not isinstance(data, dict):
+             raise TypeError(
+                 "In order to allow non-dict objects to be serialized set the "
+diff --git a/django/utils/deprecation.py b/django/utils/deprecation.py
+index 48e2a9cb8f..f7f713b768 100644
+--- a/django/utils/deprecation.py
++++ b/django/utils/deprecation.py
+@@ -14,12 +14,16 @@ class RemovedInDjango2028Warning(DeprecationWarning):
+     pass
+ 
+ 
+-class RemovedInDjango71Warning(PendingDeprecationWarning):
++class RemovedInDjango2029Warning(PendingDeprecationWarning):
+     pass
+ 
+ 
++# Compatibility alias for code importing the former warning name.
++RemovedInDjango71Warning = RemovedInDjango2029Warning
++
++
+ RemovedInNextVersionWarning = RemovedInDjango2028Warning
+-RemovedAfterNextVersionWarning = RemovedInDjango71Warning
++RemovedAfterNextVersionWarning = RemovedInDjango2029Warning
+ 
+ 
+ def __getattr__(name):
+@@ -27,7 +31,7 @@ def __getattr__(name):
+         warnings.warn(
+             "Importing MiddlewareMixin from django.utils.deprecation is deprecated. "
+             "Import from django.middleware.MiddlewareMixin instead.",
+-            RemovedInDjango71Warning,
++            RemovedInDjango2029Warning,
+             stacklevel=2,
+         )
+         return _MiddlewareMixin
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index e93d4f2602..281b5c55fa 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -36,7 +36,7 @@ Adopting calendar versioning
+ 
+ Following `DEP 20`_, the releases previously planned as Django 7.0 and 7.1 are
+ now Django 2028 and 2029. Accordingly, the deprecation warning classes are
+-renamed to match the calendar version in which the features they mark are
++named to match the calendar version in which the features they mark are
+ removed: ``RemovedInDjango70Warning`` becomes ``RemovedInDjango2028Warning``,
+ and ``RemovedInDjango71Warning`` becomes ``RemovedInDjango2029Warning``.
+ 
+@@ -353,4 +353,4 @@ Miscellaneous
+ * Calling :meth:`.QuerySet.aiterator` after ``prefetch_related()`` without
+   providing a ``chunk_size`` is deprecated. It currently falls back to a
+   ``chunk_size`` of 2000, but a ``ValueError`` will be raised in
+-  Django 7.1.
++  Django 2029.

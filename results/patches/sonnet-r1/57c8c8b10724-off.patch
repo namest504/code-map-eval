@@ -1,0 +1,183 @@
+diff --git a/django/contrib/admin/checks.py b/django/contrib/admin/checks.py
+index e6933045e5..3cea98a0dc 100644
+--- a/django/contrib/admin/checks.py
++++ b/django/contrib/admin/checks.py
+@@ -190,6 +190,7 @@ class BaseModelAdminChecks:
+             *self._check_view_on_site_url(admin_obj),
+             *self._check_ordering(admin_obj),
+             *self._check_readonly_fields(admin_obj),
++            *self._check_delete_confirmation_max_display(admin_obj),
+         ]
+ 
+     def _check_autocomplete_fields(self, obj):
+@@ -824,6 +825,25 @@ class BaseModelAdminChecks:
+             else:
+                 return []
+ 
++    def _check_delete_confirmation_max_display(self, obj):
++        """Check that delete_confirmation_max_display is
++        a non-negative integer or None."""
++
++        if obj.delete_confirmation_max_display is None:
++            return []
++        if (
++            not isinstance(obj.delete_confirmation_max_display, int)
++            or obj.delete_confirmation_max_display < 0
++        ):
++            return must_be(
++                "a non-negative integer or None",
++                option="delete_confirmation_max_display",
++                obj=obj,
++                id="admin.E041",
++            )
++        else:
++            return []
++
+ 
+ class ModelAdminChecks(BaseModelAdminChecks):
+     def check(self, admin_obj, **kwargs):
+@@ -842,7 +862,6 @@ class ModelAdminChecks(BaseModelAdminChecks):
+             *self._check_search_fields(admin_obj),
+             *self._check_date_hierarchy(admin_obj),
+             *self._check_actions(admin_obj),
+-            *self._check_delete_confirmation_max_display(admin_obj),
+         ]
+ 
+     def _check_save_as(self, obj):
+@@ -1093,25 +1112,6 @@ class ModelAdminChecks(BaseModelAdminChecks):
+         else:
+             return []
+ 
+-    def _check_delete_confirmation_max_display(self, obj):
+-        """Check that delete_confirmation_max_display is
+-        a non-negative integer or None."""
+-
+-        if obj.delete_confirmation_max_display is None:
+-            return []
+-        if (
+-            not isinstance(obj.delete_confirmation_max_display, int)
+-            or obj.delete_confirmation_max_display < 0
+-        ):
+-            return must_be(
+-                "a non-negative integer or None",
+-                option="delete_confirmation_max_display",
+-                obj=obj,
+-                id="admin.E131",
+-            )
+-        else:
+-            return []
+-
+     def _check_list_per_page(self, obj):
+         """Check that list_per_page is an integer."""
+ 
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 83faff961d..396399af88 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -190,6 +190,7 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
+     sortable_by = None
+     view_on_site = True
+     show_full_result_count = True
++    delete_confirmation_max_display = None
+     checks_class = BaseModelAdminChecks
+ 
+     def check(self, **kwargs):
+@@ -704,7 +705,6 @@ class ModelAdmin(BaseModelAdmin):
+     add_form_template = None
+     change_form_template = None
+     change_list_template = None
+-    delete_confirmation_max_display = None
+     delete_confirmation_template = None
+     delete_selected_confirmation_template = None
+     object_history_template = None
+@@ -2755,6 +2755,7 @@ class InlineModelAdmin(BaseModelAdmin):
+         base_model_form = defaults["form"]
+         can_change = self.has_change_permission(request, obj) if request else True
+         can_add = self.has_add_permission(request, obj) if request else True
++        max_display = self.delete_confirmation_max_display
+ 
+         class DeleteProtectedModelForm(base_model_form):
+             def hand_clean_DELETE(self):
+@@ -2770,8 +2771,13 @@ class InlineModelAdmin(BaseModelAdmin):
+                         return
+                     collector.collect([self.instance])
+                     if collector.protected:
++                        protected = list(collector.protected)
++                        remaining = 0
++                        if max_display is not None and len(protected) > max_display:
++                            remaining = len(protected) - max_display
++                            protected = protected[:max_display]
+                         objs = []
+-                        for p in collector.protected:
++                        for p in protected:
+                             objs.append(
+                                 # Translators: Model verbose name and instance
+                                 # representation, suitable to be an item in a
+@@ -2779,6 +2785,15 @@ class InlineModelAdmin(BaseModelAdmin):
+                                 _("%(class_name)s %(instance)s")
+                                 % {"class_name": p._meta.verbose_name, "instance": p}
+                             )
++                        if remaining:
++                            objs.append(
++                                ngettext(
++                                    "…and %(count)d more object.",
++                                    "…and %(count)d more objects.",
++                                    remaining,
++                                )
++                                % {"count": remaining}
++                            )
+                         params = {
+                             "class_name": self._meta.model._meta.verbose_name,
+                             "instance": self.instance,
+diff --git a/docs/ref/checks.txt b/docs/ref/checks.txt
+index f6fedf87d3..4627367823 100644
+--- a/docs/ref/checks.txt
++++ b/docs/ref/checks.txt
+@@ -759,6 +759,8 @@ with the admin site:
+   referenced by ``<modeladmin>.autocomplete_fields``.
+ * **admin.E040**: ``<modeladmin>`` must define ``search_fields``, because
+   it's referenced by ``<other_modeladmin>.autocomplete_fields``.
++* **admin.E041**: The value of ``delete_confirmation_max_display`` must be a
++  non-negative integer or ``None``.
+ 
+ ``ModelAdmin``
+ ~~~~~~~~~~~~~~
+@@ -819,8 +821,6 @@ with the admin site:
+   method for the ``<action>`` action.
+ * **admin.E130**: ``__name__`` attributes of actions defined in
+   ``<modeladmin>`` must be unique. Name ``<name>`` is not unique.
+-* **admin.E131**: The value of ``delete_confirmation_max_display`` must be a
+-  non-negative integer or ``None``.
+ 
+ ``InlineModelAdmin``
+ ~~~~~~~~~~~~~~~~~~~~
+diff --git a/docs/ref/contrib/admin/index.txt b/docs/ref/contrib/admin/index.txt
+index e814e0aca0..60a2dd3580 100644
+--- a/docs/ref/contrib/admin/index.txt
++++ b/docs/ref/contrib/admin/index.txt
+@@ -1404,7 +1404,9 @@ default templates used by the :class:`ModelAdmin` views:
+     affect the total number of objects retrieved from the database.
+ 
+     This applies to both :meth:`delete_view` and the ``delete_selected``
+-    action. By default, this is ``None`` (no truncation).
++    action. It also limits the protected related objects listed in the error
++    message shown when an inline formset object can't be deleted. By default,
++    this is ``None`` (no truncation).
+ 
+ .. attribute:: ModelAdmin.object_history_template
+ 
+diff --git a/docs/releases/6.1.txt b/docs/releases/6.1.txt
+index 7ef149f40c..688c54bafc 100644
+--- a/docs/releases/6.1.txt
++++ b/docs/releases/6.1.txt
+@@ -143,8 +143,8 @@ Minor features
+ 
+ * The :attr:`~django.contrib.admin.ModelAdmin.delete_confirmation_max_display`
+   option allows customizing how many objects are displayed on admin delete
+-  confirmation pages before the remainder is truncated. The default is
+-  ``None`` (no truncation).
++  confirmation pages and in inline formset deletion error messages before the
++  remainder is truncated. The default is ``None`` (no truncation).
+ 
+ * In order to improve accessibility of the admin change forms:
+ 

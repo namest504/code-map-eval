@@ -1,0 +1,28 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index ef188783d4..4972f29d61 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1052,6 +1052,11 @@ class SQLCompiler:
+             for target in targets:
+                 if name in self.query.annotation_select:
+                     result.append(self.connection.ops.quote_name(name))
++                elif name in self.query.annotations:
++                    raise FieldError(
++                        f"Cannot select the {name!r} alias. Use annotate() to "
++                        "promote it."
++                    )
+                 else:
+                     r, p = self.compile(transform_function(target, alias))
+                     result.append(r)
+diff --git a/docs/releases/6.1.1.txt b/docs/releases/6.1.1.txt
+index ec9affd7e7..a1469b7652 100644
+--- a/docs/releases/6.1.1.txt
++++ b/docs/releases/6.1.1.txt
+@@ -34,3 +34,7 @@ Bugfixes
+ * Fixed a bug in Django 6.1 where :class:`~django.db.models.DecimalField`
+   without ``max_digits`` and ``decimal_places`` caused a crash when retrieving
+   values on SQLite (:ticket:`37275`).
++
++* Fixed a regression in Django 6.1 where transforms could not be used in
++  :meth:`~django.db.models.query.QuerySet.order_by` on aliases created with
++  :meth:`~django.db.models.query.QuerySet.alias` (:ticket:`37274`).

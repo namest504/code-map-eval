@@ -1,0 +1,55 @@
+diff --git a/django/contrib/admin/utils.py b/django/contrib/admin/utils.py
+index 34f53a4df2..38aa98b6bd 100644
+--- a/django/contrib/admin/utils.py
++++ b/django/contrib/admin/utils.py
+@@ -372,7 +372,7 @@ def label_for_field(name, model, model_admin=None, return_attr=False, form=None)
+     except FieldDoesNotExist:
+         if name == "__str__":
+             label = str(model._meta.verbose_name)
+-            attr = str
++            attr = model.__str__
+         else:
+             if callable(name):
+                 attr = name
+diff --git a/docs/ref/contrib/admin/index.txt b/docs/ref/contrib/admin/index.txt
+index 0243c2b980..8697637bc1 100644
+--- a/docs/ref/contrib/admin/index.txt
++++ b/docs/ref/contrib/admin/index.txt
+@@ -769,6 +769,20 @@ subclass::
+       The above will tell Django to order by the ``first_name`` field when
+       trying to sort by ``colored_first_name`` in the admin.
+ 
++      The ``__str__`` column can be made sortable in the same way, by
++      decorating the model's ``__str__()`` method::
++
++          class Person(models.Model):
++              first_name = models.CharField(max_length=50)
++
++              @admin.display(ordering="first_name")
++              def __str__(self):
++                  return self.first_name
++
++      .. versionchanged:: 6.2
++
++          Support for sorting the ``__str__`` column was added.
++
+       To indicate descending order with the ``ordering`` argument you can use a
+       hyphen prefix on the field name. Using the above example, this would look
+       like::
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index d04c8a3be4..53db263489 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -37,7 +37,11 @@ Minor features
+ :mod:`django.contrib.admin`
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 
+-* ...
++* The ``__str__`` column in
++  :attr:`~django.contrib.admin.ModelAdmin.list_display` can now be sorted by
++  decorating ``Model.__str__()`` with the
++  :func:`~django.contrib.admin.display` decorator and its ``ordering``
++  argument.
+ 
+ :mod:`django.contrib.admindocs`
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

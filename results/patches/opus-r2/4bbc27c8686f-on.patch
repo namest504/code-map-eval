@@ -1,0 +1,155 @@
+diff --git a/django/db/backends/base/features.py b/django/db/backends/base/features.py
+index 6770c177c1..82950c3cc8 100644
+--- a/django/db/backends/base/features.py
++++ b/django/db/backends/base/features.py
+@@ -342,6 +342,9 @@ class BaseDatabaseFeatures:
+     # Does the backend support comparing boolean expressions in WHERE clauses?
+     # Eg: WHERE (price > 0) IS NOT NULL
+     supports_comparing_boolean_expr = True
++    # Does the backend have a native boolean data type that allows any
++    # conditional expression to be used directly in WHERE clauses?
++    has_native_boolean_field = True
+ 
+     # Does the backend support JSONField?
+     supports_json_field = True
+diff --git a/django/db/backends/base/operations.py b/django/db/backends/base/operations.py
+index 29ef7d93d1..db45d6922e 100644
+--- a/django/db/backends/base/operations.py
++++ b/django/db/backends/base/operations.py
+@@ -8,8 +8,10 @@ import sqlparse
+ 
+ from django.conf import settings
+ from django.db import NotSupportedError, models, transaction
+-from django.db.models.expressions import Col
++from django.db.models import Exists, ExpressionWrapper, Lookup
++from django.db.models.expressions import Col, RawSQL
+ from django.db.models.fields.composite import CompositePrimaryKey
++from django.db.models.sql.where import WhereNode
+ from django.utils import timezone
+ from django.utils.duration import duration_microseconds
+ from django.utils.encoding import force_str
+@@ -716,10 +718,25 @@ class BaseDatabaseOperations:
+ 
+     def conditional_expression_supported_in_where_clause(self, expression):
+         """
+-        Return True, if the conditional expression is supported in the WHERE
+-        clause.
+-        """
+-        return True
++        Return True, if the conditional expression is directly supported in the
++        WHERE clause.
++        """
++        # If the backend supports native boolean field it can accept any
++        # direct conditional expression usage.
++        if self.connection.features.has_native_boolean_field:
++            return True
++        # Most backends support direct EXISTS and lookups usage.
++        if isinstance(expression, (Exists, Lookup, WhereNode)):
++            return True
++        # Nested expression wrappers should be unwrapped.
++        if isinstance(expression, ExpressionWrapper) and expression.conditional:
++            return self.conditional_expression_supported_in_where_clause(
++                expression.expression
++            )
++        # Trust that direct usage of RawSQL can be used by itself.
++        if isinstance(expression, RawSQL) and expression.conditional:
++            return True
++        return False
+ 
+     def combine_expression(self, connector, sub_expressions):
+         """
+diff --git a/django/db/backends/mysql/features.py b/django/db/backends/mysql/features.py
+index e7970cb063..95da50a882 100644
+--- a/django/db/backends/mysql/features.py
++++ b/django/db/backends/mysql/features.py
+@@ -16,6 +16,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     supports_regex_backreferencing = False
+     supports_date_lookup_using_string = False
+     supports_timezones = False
++    has_native_boolean_field = False
+     requires_explicit_null_ordering_when_grouping = True
+     atomic_transactions = False
+     can_clone_databases = True
+diff --git a/django/db/backends/oracle/features.py b/django/db/backends/oracle/features.py
+index 81bb28ea2a..14118f26a1 100644
+--- a/django/db/backends/oracle/features.py
++++ b/django/db/backends/oracle/features.py
+@@ -20,6 +20,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     select_for_update_of_column = True
+     can_return_columns_from_insert = True
+     can_return_rows_from_update = True
++    has_native_boolean_field = False
+     supports_subqueries_in_group_by = False
+     ignores_unnecessary_order_by_in_subqueries = False
+     supports_tuple_comparison_against_subquery = False
+diff --git a/django/db/backends/oracle/operations.py b/django/db/backends/oracle/operations.py
+index 802f27a3c6..d946e37fac 100644
+--- a/django/db/backends/oracle/operations.py
++++ b/django/db/backends/oracle/operations.py
+@@ -6,14 +6,7 @@ from django.conf import settings
+ from django.db import NotSupportedError
+ from django.db.backends.base.operations import BaseDatabaseOperations
+ from django.db.backends.utils import split_tzname_delta, strip_quotes, truncate_name
+-from django.db.models import (
+-    AutoField,
+-    Exists,
+-    ExpressionWrapper,
+-    Lookup,
+-)
+-from django.db.models.expressions import RawSQL
+-from django.db.models.sql.where import WhereNode
++from django.db.models import AutoField
+ from django.utils import timezone
+ from django.utils.encoding import force_bytes, force_str
+ from django.utils.functional import cached_property
+@@ -705,21 +698,6 @@ END;
+             )
+         return super().subtract_temporals(internal_type, lhs, rhs)
+ 
+-    def conditional_expression_supported_in_where_clause(self, expression):
+-        """
+-        Oracle supports only EXISTS(...) or filters in the WHERE clause, others
+-        must be compared with True.
+-        """
+-        if isinstance(expression, (Exists, Lookup, WhereNode)):
+-            return True
+-        if isinstance(expression, ExpressionWrapper) and expression.conditional:
+-            return self.conditional_expression_supported_in_where_clause(
+-                expression.expression
+-            )
+-        if isinstance(expression, RawSQL) and expression.conditional:
+-            return True
+-        return False
+-
+     def format_json_path_numeric_index(self, num):
+         if num < 0:
+             return "[last-%s]" % abs(num + 1)  # Indexing is zero-based.
+diff --git a/django/db/backends/sqlite3/features.py b/django/db/backends/sqlite3/features.py
+index ed24341b5e..2a116a7266 100644
+--- a/django/db/backends/sqlite3/features.py
++++ b/django/db/backends/sqlite3/features.py
+@@ -61,6 +61,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
+     can_return_rows_from_bulk_insert = True
+     can_return_rows_from_update = True
+     supports_uuid4_function = True
++    has_native_boolean_field = False
+ 
+     @cached_property
+     def supports_uuid7_function(self):
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index f88beb6fa0..872e0b1319 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -247,7 +247,11 @@ Database backend API
+ This section describes changes that may be needed in third-party database
+ backends.
+ 
+-* ...
++* The new ``DatabaseFeatures.has_native_boolean_field`` attribute should be
++  set to ``False`` on backends that don't have a native boolean data type.
++  When ``False``, ``DatabaseOperations.conditional_expression_supported_in_where_clause()``
++  only allows ``EXISTS``, lookups, and conditional ``RawSQL`` expressions to be
++  used directly in ``WHERE`` clauses.
+ 
+ Miscellaneous
+ -------------

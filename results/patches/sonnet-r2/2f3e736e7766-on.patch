@@ -1,0 +1,63 @@
+diff --git a/sympy/simplify/ratsimp.py b/sympy/simplify/ratsimp.py
+index b447af23b6..e412a8c76e 100644
+--- a/sympy/simplify/ratsimp.py
++++ b/sympy/simplify/ratsimp.py
+@@ -3,6 +3,8 @@
+ from sympy.core import symbols, Add, Dummy
+ from sympy.core.numbers import Rational
+ from sympy.core.singleton import S
++from sympy.core.sympify import sympify
++from sympy.functions.elementary.exponential import exp
+ from sympy.polys import cancel, ComputationFailed, parallel_poly_from_expr, reduced, Poly
+ from sympy.polys.monomials import Monomial, monomial_div
+ from sympy.polys.polyerrors import DomainError, PolificationFailed
+@@ -22,13 +24,15 @@ def ratsimp(expr):
+     (x + y)/(x*y)
+     """
+ 
+-    f, g = cancel(expr).as_numer_denom()
++    # expanding would split exp(a + b) into exp(a)*exp(b)
++    expand = not sympify(expr).has(exp)
++    f, g = cancel(expr, expand=expand).as_numer_denom()
+     try:
+         Q, r = reduced(f, [g], field=True, expand=False)
+     except ComputationFailed:
+         return f/g
+ 
+-    return Add(*Q) + cancel(r/g)
++    return Add(*Q) + cancel(r/g, expand=expand)
+ 
+ 
+ def ratsimpmodprime(expr, G, *gens, quick=True, polynomial=False, **args):
+diff --git a/sympy/simplify/simplify.py b/sympy/simplify/simplify.py
+index 72256dd08f..d543ac0b8f 100644
+--- a/sympy/simplify/simplify.py
++++ b/sympy/simplify/simplify.py
+@@ -42,6 +42,7 @@
+ from sympy.simplify.hyperexpand import hyperexpand
+ from sympy.simplify.powsimp import powsimp
+ from sympy.simplify.radsimp import radsimp, fraction, collect_abs
++from sympy.simplify.ratsimp import ratsimp
+ from sympy.simplify.sqrtdenest import sqrtdenest
+ from sympy.simplify.trigsimp import trigsimp, exptrigsimp
+ from sympy.utilities.decorator import deprecated
+@@ -663,6 +664,19 @@ def done(e):
+         expr = nsimplify(expr, rational=True)
+ 
+     expr = _bottom_up(expr, lambda w: getattr(w, 'normal', lambda: w)())
++
++    def safe_ratsimp(arg):
++        if arg.is_commutative is not True or arg.is_Atom:
++            return arg
++        n, d = arg.as_numer_denom()
++        if d.is_Number or not n.has(Add):
++            return arg
++        return ratsimp(arg)
++    expr = expr.replace(
++        lambda e: isinstance(e, exp) and not e.is_Pow,
++        lambda a: exp(safe_ratsimp(a.args[0]))).replace(
++        Pow, lambda b, e: safe_ratsimp(b)**safe_ratsimp(e))
++
+     expr = Mul(*powsimp(expr).as_content_primitive())
+     _e = cancel(expr)
+     expr1 = shorter(_e, _mexpand(_e).cancel())  # issue 6829

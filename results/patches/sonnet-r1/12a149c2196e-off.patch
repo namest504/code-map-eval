@@ -1,0 +1,72 @@
+diff --git a/sympy/core/expr.py b/sympy/core/expr.py
+index 66c9853b24..74371a83a2 100644
+--- a/sympy/core/expr.py
++++ b/sympy/core/expr.py
+@@ -420,7 +420,7 @@ def __trunc__(self):
+         if not self.is_number:
+             raise TypeError("Cannot truncate symbols and expressions")
+         else:
+-            return Integer(self)
++            return int(Integer(self))
+ 
+     def __format__(self, format_spec: str):
+         if self.is_number:
+diff --git a/sympy/core/numbers.py b/sympy/core/numbers.py
+index 856a03b80f..d109685df5 100644
+--- a/sympy/core/numbers.py
++++ b/sympy/core/numbers.py
+@@ -449,10 +449,13 @@ def ceiling(self):
+             (self.__class__.__name__))
+ 
+     def __floor__(self):
+-        return self.floor()
++        return int(self.floor())
+ 
+     def __ceil__(self):
+-        return self.ceiling()
++        return int(self.ceiling())
++
++    def __trunc__(self):
++        return int(self)
+ 
+     def _eval_conjugate(self):
+         return self
+@@ -949,12 +952,6 @@ def floor(self):
+     def ceiling(self):
+         return Integer(int(_to_int(_mpf_ceil(self._mpf_, self._prec))))
+ 
+-    def __floor__(self):
+-        return self.floor()
+-
+-    def __ceil__(self):
+-        return self.ceiling()
+-
+     @property
+     def num(self):
+         return _mpf(self._mpf_)
+@@ -1606,12 +1603,6 @@ def floor(self):
+     def ceiling(self):
+         return -Integer(-self.p // self.q)
+ 
+-    def __floor__(self):
+-        return self.floor()
+-
+-    def __ceil__(self):
+-        return self.ceiling()
+-
+     def __eq__(self, other):
+         try:
+             other = _sympify(other)
+@@ -1870,12 +1861,6 @@ def floor(self):
+     def ceiling(self):
+         return Integer(self.p)
+ 
+-    def __floor__(self):
+-        return self.floor()
+-
+-    def __ceil__(self):
+-        return self.ceiling()
+-
+     def __neg__(self):
+         return Integer(-self.p)
+ 

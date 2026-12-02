@@ -1,0 +1,133 @@
+diff --git a/src/_pytest/fixtures.py b/src/_pytest/fixtures.py
+index 914560702..956734875 100644
+--- a/src/_pytest/fixtures.py
++++ b/src/_pytest/fixtures.py
+@@ -1963,7 +1963,7 @@ class FixtureManager:
+         # being requested before a subclass', which is what own_markers order
+         # gives. Only marker *lookup* is closest-first (#14329).
+         for marker_node, mark in node._iter_markers_with_node(
+-            name="usefixtures", closest_first=False
++            name="usefixtures", order=nodes.MarkerOrder.STORED
+         ):
+             if not mark.args:
+                 marker_node.warn(
+diff --git a/src/_pytest/nodes.py b/src/_pytest/nodes.py
+index 2c71ce1ac..4a08a8c40 100644
+--- a/src/_pytest/nodes.py
++++ b/src/_pytest/nodes.py
+@@ -7,6 +7,7 @@ from collections.abc import Iterable
+ from collections.abc import Iterator
+ from collections.abc import MutableMapping
+ from collections.abc import Sequence
++import enum
+ from functools import cached_property
+ from functools import lru_cache
+ import os
+@@ -53,6 +54,31 @@ if TYPE_CHECKING:
+ SEP = "/"
+ 
+ 
++class MarkerOrder(enum.Enum):
++    """The orders :meth:`Node._iter_markers_with_node` can yield markers in.
++
++    A node's ``own_markers`` are stored farthest-first: a :class:`~pytest.Class`
++    stores its MRO base class first, a :class:`~pytest.Function` stores its
++    decorator marks before its parametrization marks. Marks stacked as
++    decorators on one object stay bottom-up in all three orders.
++    """
++
++    #: Closest node first, and each node's markers closest-first (a subclass'
++    #: before its base class'). For looking a marker up: the first match is
++    #: the one that applies (#14329). A Function's parametrization marks are
++    #: not moved ahead of its decorator marks; that waits on the
++    #: FunctionDefinition node owning the decorator marks (#14769).
++    CLOSEST_FIRST = enum.auto()
++    #: Closest node first, each node's markers as stored. For consumers that
++    #: compose markers and must keep the order they always composed in:
++    #: ``usefixtures`` and ``parametrize``.
++    STORED = enum.auto()
++    #: Farthest node first, each node's markers as stored, so a closer marker
++    #: always comes later. For consumers where the last marker applied wins:
++    #: ``filterwarnings`` (#10406).
++    FARTHEST_FIRST = enum.auto()
++
++
+ def norm_sep(path: str | os.PathLike[str]) -> str:
+     """Normalize path separators to forward slashes for nodeid compatibility.
+ 
+@@ -381,25 +407,20 @@ class Node(abc.ABC, metaclass=NodeMeta):
+         yield from self._iter_markers_with_node(name)
+ 
+     def _iter_markers_with_node(
+-        self, name: str | None = None, *, closest_first: bool = True
++        self,
++        name: str | None = None,
++        *,
++        order: MarkerOrder = MarkerOrder.CLOSEST_FIRST,
+     ) -> Iterator[tuple[Node, Mark]]:
+-        """Iterate over all markers of the node, as (node, mark) tuples.
+-
+-        The collection chain is always walked from closest to farthest.
+-        ``closest_first`` only selects how a single node's own markers are
+-        ordered: closest-first (the default, what :meth:`iter_markers` and
+-        :meth:`get_closest_marker` want) or in ``own_markers`` storage order.
+-
+-        The two differ only on nodes that inherit markers -- a
+-        :class:`~pytest.Class` and its MRO -- where storage order is
+-        base-first. Consumers that compose markers rather than look one up,
+-        such as ``usefixtures`` and ``parametrize``, want storage order so
+-        that the composition keeps running base-first.
+-        """
+-        for node in self.iter_parents():
++        """Iterate over all markers of the node, as (node, mark) tuples,
++        in the given :class:`MarkerOrder`."""
++        nodes: Iterable[Node] = self.iter_parents()
++        if order is MarkerOrder.FARTHEST_FIRST:
++            nodes = reversed(list(nodes))
++        for node in nodes:
+             marks = (
+                 node._iter_own_markers_closest_first()
+-                if closest_first
++                if order is MarkerOrder.CLOSEST_FIRST
+                 else node.own_markers
+             )
+             for mark in marks:
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 4425585ea..e5e3b9eb0 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -146,7 +146,7 @@ def pytest_generate_tests(metafunc: Metafunc) -> None:
+     # shadow each other, and an inherited class-level one has to keep composing
+     # base-first so that the generated IDs stay stable (#14329).
+     for _node, marker in metafunc.definition._iter_markers_with_node(
+-        name="parametrize", closest_first=False
++        name="parametrize", order=nodes.MarkerOrder.STORED
+     ):
+         metafunc.parametrize(*marker.args, **marker.kwargs, _param_mark=marker)
+ 
+diff --git a/src/_pytest/warnings.py b/src/_pytest/warnings.py
+index c687c15bc..a04a603bf 100644
+--- a/src/_pytest/warnings.py
++++ b/src/_pytest/warnings.py
+@@ -10,6 +10,7 @@ from _pytest.config import Config
+ from _pytest.config import parse_warning_filter
+ from _pytest.main import Session
+ from _pytest.nodes import Item
++from _pytest.nodes import MarkerOrder
+ from _pytest.terminal import TerminalReporter
+ from _pytest.tracemalloc import tracemalloc_message
+ import pytest
+@@ -34,10 +35,10 @@ def catch_warnings_for_item(
+         # apply filters from "filterwarnings" marks
+         nodeid = "" if item is None else item.nodeid
+         if item is not None:
+-            # Storage order, not closest-first: the filter applied last wins, and
+-            # within a class that has to stay the subclass' (#14329).
++            # Farthest-first: the filter applied last wins, including between
++            # different levels of the node tree (#10406).
+             for _node, mark in item._iter_markers_with_node(
+-                name="filterwarnings", closest_first=False
++                name="filterwarnings", order=MarkerOrder.FARTHEST_FIRST
+             ):
+                 for arg in mark.args:
+                     warnings.filterwarnings(*parse_warning_filter(arg, escape=False))

@@ -1,0 +1,35 @@
+diff --git a/django/contrib/admin/utils.py b/django/contrib/admin/utils.py
+index 34f53a4df2..38aa98b6bd 100644
+--- a/django/contrib/admin/utils.py
++++ b/django/contrib/admin/utils.py
+@@ -372,7 +372,7 @@ def label_for_field(name, model, model_admin=None, return_attr=False, form=None)
+     except FieldDoesNotExist:
+         if name == "__str__":
+             label = str(model._meta.verbose_name)
+-            attr = str
++            attr = model.__str__
+         else:
+             if callable(name):
+                 attr = name
+diff --git a/docs/ref/contrib/admin/index.txt b/docs/ref/contrib/admin/index.txt
+index 0243c2b980..14ae020c7e 100644
+--- a/docs/ref/contrib/admin/index.txt
++++ b/docs/ref/contrib/admin/index.txt
+@@ -736,6 +736,17 @@ subclass::
+ 
+           list_display = ["__str__", "some_other_field"]
+ 
++      To make the ``__str__()`` column sortable, decorate the model's
++      ``__str__()`` method with :func:`~django.contrib.admin.display`, passing
++      the ``ordering`` argument::
++
++          class Person(models.Model):
++              first_name = models.CharField(max_length=50)
++
++              @admin.display(ordering="first_name")
++              def __str__(self):
++                  return self.first_name
++
+     * Usually, elements of ``list_display`` that aren't actual database
+       fields can't be used in sorting (because Django does all the sorting
+       at the database level).

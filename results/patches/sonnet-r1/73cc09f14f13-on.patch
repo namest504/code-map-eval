@@ -1,0 +1,78 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index 4972f29d61..6d2339c50a 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1044,7 +1044,7 @@ class SQLCompiler:
+         opts = self.query.get_meta()
+ 
+         for name in self.query.distinct_fields:
+-            parts = name.split(LOOKUP_SEP)
++            parts = self.query.get_names_to_join(name)
+             _, targets, alias, joins, path, _, transform_function = self._setup_joins(
+                 parts, opts, None
+             )
+@@ -1073,7 +1073,7 @@ class SQLCompiler:
+         """
+         name, order = get_order_dir(name, default_order)
+         descending = order == "DESC"
+-        pieces = name.split(LOOKUP_SEP)
++        pieces = self.query.get_names_to_join(name)
+         (
+             field,
+             targets,
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index e3b97ec425..204a8e3a52 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -1485,6 +1485,13 @@ class Query(BaseExpression):
+                 "permitted%s" % (unsupported_lookup, output_field.__name__, suggestion)
+             )
+ 
++    def get_names_to_join(self, expr):
++        """
++        Helper method for the resolution of expressions that could either be a
++        FilteredRelation alias or a field lookup.
++        """
++        return [expr] if expr in self._filtered_relations else expr.split(LOOKUP_SEP)
++
+     def build_filter(
+         self,
+         filter_expr,
+@@ -2276,10 +2283,11 @@ class Query(BaseExpression):
+         try:
+             cols = []
+             for name in field_names:
++                names_to_join = self.get_names_to_join(name)
+                 # Join promotion note - we must not remove any rows here, so
+                 # if there is no existing joins, use outer join.
+                 join_info = self.setup_joins(
+-                    name.split(LOOKUP_SEP), opts, alias, allow_many=allow_m2m
++                    names_to_join, opts, alias, allow_many=allow_m2m
+                 )
+                 targets, final_alias, joins = self.trim_joins(
+                     join_info.targets,
+@@ -2343,9 +2351,10 @@ class Query(BaseExpression):
+                     continue
+                 if self.extra and item in self.extra:
+                     continue
++                names_to_join = self.get_names_to_join(item)
+                 # names_to_path() validates the lookup. A descriptive
+                 # FieldError will be raise if it's not.
+-                self.names_to_path(item.split(LOOKUP_SEP), self.model._meta)
++                self.names_to_path(names_to_join, self.model._meta)
+             elif not hasattr(item, "resolve_expression"):
+                 errors.append(item)
+             if getattr(item, "contains_aggregate", False):
+diff --git a/docs/releases/6.1.1.txt b/docs/releases/6.1.1.txt
+index 1b7a25bb2a..21583bcb79 100644
+--- a/docs/releases/6.1.1.txt
++++ b/docs/releases/6.1.1.txt
+@@ -39,3 +39,8 @@ Bugfixes
+   ``QuerySet`` of a model overriding ``Model.from_db()`` without the new
+   ``fetch_mode`` keyword argument. Such overrides now work again, but are
+   deprecated and should be updated to accept ``fetch_mode`` (:ticket:`37259`).
++
++* Fixed a bug in Django 6.1 where :meth:`.QuerySet.values`,
++  :meth:`~.QuerySet.values_list`, and :meth:`.QuerySet.order_by` did not
++  resolve :class:`~django.db.models.FilteredRelation` aliases containing
++  double underscores (:ticket:`36945`).

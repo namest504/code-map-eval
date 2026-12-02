@@ -1,0 +1,90 @@
+diff --git a/django/core/checks/__init__.py b/django/core/checks/__init__.py
+index faca2a337d..8b7dfb0e50 100644
+--- a/django/core/checks/__init__.py
++++ b/django/core/checks/__init__.py
+@@ -19,7 +19,7 @@ import django.core.checks.caches  # NOQA isort:skip
+ import django.core.checks.commands  # NOQA isort:skip
+ import django.core.checks.compatibility.django_4_0  # NOQA isort:skip
+ import django.core.checks.database  # NOQA isort:skip
+-import django.core.checks.files  # NOQA isort:skip
++import django.core.checks.mail  # NOQA isort:skip
+ import django.core.checks.model_checks  # NOQA isort:skip
+ import django.core.checks.security.base  # NOQA isort:skip
+ import django.core.checks.security.csrf  # NOQA isort:skip
+diff --git a/django/core/checks/mail.py b/django/core/checks/mail.py
+new file mode 100644
+index 0000000000..3e0b4c2914
+--- /dev/null
++++ b/django/core/checks/mail.py
+@@ -0,0 +1,15 @@
++from django.conf import settings
++
++from . import Tags, Warning, register
++
++
++@register(Tags.mail)
++def check_default_mailer_is_configured(app_configs, **kwargs):
++    if hasattr(settings, "MAILERS") and "default" not in settings.MAILERS:
++        return [
++            Warning(
++                "You have not defined a 'default' mailer in your MAILERS setting.",
++                id="mail.W001",
++            )
++        ]
++    return []
+diff --git a/django/core/checks/registry.py b/django/core/checks/registry.py
+index 257dadac41..32657ce12c 100644
+--- a/django/core/checks/registry.py
++++ b/django/core/checks/registry.py
+@@ -17,6 +17,7 @@ class Tags:
+     compatibility = "compatibility"
+     database = "database"
+     files = "files"
++    mail = "mail"
+     models = "models"
+     security = "security"
+     signals = "signals"
+diff --git a/docs/ref/checks.txt b/docs/ref/checks.txt
+index 4627367823..8587dc6979 100644
+--- a/docs/ref/checks.txt
++++ b/docs/ref/checks.txt
+@@ -84,6 +84,7 @@ Django's system checks are organized using the following tags:
+   or if you specify configured database aliases using the ``--database`` option
+   when calling the :djadmin:`check` command.
+ * ``files``: Checks files related configuration.
++* ``mail``: Checks email-related configuration.
+ * ``models``: Checks of model, field, and manager definitions.
+ * ``security``: Checks security related configuration.
+ * ``signals``: Checks on signal declarations and handler registrations.
+@@ -135,6 +136,14 @@ configured:
+ * **caches.W003**: Your ``<cache>`` cache :setting:`LOCATION <CACHES-LOCATION>`
+   is relative. Use an absolute path instead.
+ 
++Mail
++----
++
++The following checks verify your :setting:`MAILERS` setting:
++
++* **mail.W001**: You have not defined a ``'default'`` mailer in your
++  :setting:`MAILERS` setting.
++
+ Database
+ --------
+ 
+diff --git a/docs/ref/settings.txt b/docs/ref/settings.txt
+index 31762338b9..6a551981be 100644
+--- a/docs/ref/settings.txt
++++ b/docs/ref/settings.txt
+@@ -2187,8 +2187,10 @@ Example::
+     }
+ 
+ If you plan to send email through Django, configuring at least a ``"default"``
+-mailer is recommended. Any number of additional mailers may also be specified.
+-Depending on which backend is used, other options may be required.
++mailer is recommended. If :setting:`MAILERS` is defined without a ``"default"``
++mailer, the system check framework issues a warning. Any number of additional
++mailers may also be specified. Depending on which backend is used, other
++options may be required.
+ 
+ Setting ``MAILERS`` to an empty dictionary (``{}``) disables email sending and
+ any attempt to send mail will raise ``MailerDoesNotExist``.

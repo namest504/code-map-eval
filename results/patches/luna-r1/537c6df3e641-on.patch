@@ -1,0 +1,126 @@
+diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py
+index f547ef730c..be23490671 100644
+--- a/django/core/management/__init__.py
++++ b/django/core/management/__init__.py
+@@ -206,6 +206,7 @@ class ManagementUtility:
+         if self.prog_name == "__main__.py":
+             self.prog_name = "python -m django"
+         self.settings_exception = None
++        self.style = color_style()
+ 
+     def main_help_text(self, commands_only=False):
+         """Return the script's main help text, as a string."""
+@@ -226,16 +227,15 @@ class ManagementUtility:
+                 else:
+                     app = app.rpartition(".")[-1]
+                 commands_dict[app].append(name)
+-            style = color_style()
+             for app in sorted(commands_dict):
+                 usage.append("")
+-                usage.append(style.NOTICE("[%s]" % app))
++                usage.append(self.style.NOTICE("[%s]" % app))
+                 for name in sorted(commands_dict[app]):
+                     usage.append("    %s" % name)
+             # Output an extra note if settings are not properly configured
+             if self.settings_exception is not None:
+                 usage.append(
+-                    style.NOTICE(
++                    self.style.NOTICE(
+                         "Note that only Django core commands are listed "
+                         "as settings are not properly configured (error: %s)."
+                         % self.settings_exception
+@@ -255,14 +255,10 @@ class ManagementUtility:
+         try:
+             app_name = commands[subcommand]
+         except KeyError:
+-            if os.environ.get("DJANGO_SETTINGS_MODULE"):
+-                # If `subcommand` is missing due to misconfigured settings, the
+-                # following line will retrigger an ImproperlyConfigured
+-                # exception (get_commands() swallows the original one) so the
+-                # user is informed about it.
+-                settings.INSTALLED_APPS
++            if os.environ.get("DJANGO_SETTINGS_MODULE") and self.settings_exception:
++                sys.stderr.write(self.style.NOTICE(str(self.settings_exception) + "\n"))
+             elif not settings.configured:
+-                sys.stderr.write("No Django settings specified.\n")
++                sys.stderr.write(self.style.NOTICE("No Django settings specified.\n"))
+             possible_matches = get_close_matches(subcommand, commands)
+             sys.stderr.write("Unknown command: %r" % subcommand)
+             if possible_matches:
+@@ -274,6 +270,9 @@ class ManagementUtility:
+             klass = app_name
+         else:
+             klass = load_command_class(app_name, subcommand)
++        if self.settings_exception and klass.requires_settings:
++            sys.stderr.write(self.style.NOTICE(str(self.settings_exception) + "\n"))
++            sys.exit(1)
+         return klass
+ 
+     def autocomplete(self):
+@@ -383,8 +382,6 @@ class ManagementUtility:
+             settings.INSTALLED_APPS
+         except ImproperlyConfigured as exc:
+             self.settings_exception = exc
+-        except ImportError as exc:
+-            self.settings_exception = exc
+ 
+         if settings.configured:
+             # Start the auto-reloading dev server even if the code is broken.
+diff --git a/django/core/management/base.py b/django/core/management/base.py
+index 8f24479050..c601fa0704 100644
+--- a/django/core/management/base.py
++++ b/django/core/management/base.py
+@@ -245,6 +245,9 @@ class BaseCommand:
+         A boolean; if ``True``, the command prints a warning if the set of
+         migrations on disk don't match the migrations in the database.
+ 
++    ``requires_settings``
++        A boolean; if ``True``, the command requires valid settings to run.
++
+     ``requires_system_checks``
+         A list or tuple of tags, e.g. [Tags.staticfiles, Tags.models]. System
+         checks registered in the chosen tags will be checked for errors prior
+@@ -270,6 +273,7 @@ class BaseCommand:
+     output_transaction = False  # Whether to wrap the output in a "BEGIN; COMMIT;"
+     requires_migrations_checks = False
+     requires_system_checks = "__all__"
++    requires_settings = True
+     # Arguments, common to all commands, which aren't defined by the argument
+     # parser.
+     base_stealth_options = ("stderr", "stdout")
+diff --git a/django/core/management/commands/runserver.py b/django/core/management/commands/runserver.py
+index 292e744d72..ee4675f58d 100644
+--- a/django/core/management/commands/runserver.py
++++ b/django/core/management/commands/runserver.py
+@@ -26,6 +26,7 @@ naiveip_re = _lazy_re_compile(
+ 
+ class Command(BaseCommand):
+     help = "Starts a lightweight web server for development."
++    requires_settings = False
+ 
+     stealth_options = ("shutdown_message",)
+     suppressed_base_arguments = {"--verbosity", "--traceback"}
+diff --git a/django/core/management/commands/startapp.py b/django/core/management/commands/startapp.py
+index e85833b9a8..e722056d77 100644
+--- a/django/core/management/commands/startapp.py
++++ b/django/core/management/commands/startapp.py
+@@ -7,6 +7,7 @@ class Command(TemplateCommand):
+         "the current directory or optionally in the given directory."
+     )
+     missing_args_message = "You must provide an application name."
++    requires_settings = False
+ 
+     def handle(self, **options):
+         app_name = options.pop("name")
+diff --git a/django/core/management/commands/startproject.py b/django/core/management/commands/startproject.py
+index 2b4f953e36..6c1d8873a8 100644
+--- a/django/core/management/commands/startproject.py
++++ b/django/core/management/commands/startproject.py
+@@ -9,6 +9,7 @@ class Command(TemplateCommand):
+         "name in the current directory or optionally in the given directory."
+     )
+     missing_args_message = "You must provide a project name."
++    requires_settings = False
+ 
+     def handle(self, **options):
+         project_name = options.pop("name")

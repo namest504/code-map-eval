@@ -1,0 +1,85 @@
+diff --git a/django/core/mail/message.py b/django/core/mail/message.py
+index 105ce2af6c..d78bb82673 100644
+--- a/django/core/mail/message.py
++++ b/django/core/mail/message.py
+@@ -342,7 +342,12 @@ class EmailMessage:
+         self._add_attachments(msg)
+ 
+         msg["Subject"] = str(self.subject)
+-        msg["From"] = str(self.extra_headers.get("From", self.from_email))
++
++        from_header = self.extra_headers.get("From", self.from_email)
++        msg["From"] = (
++            from_header if isinstance(from_header, Address) else str(from_header)
++        )
++
+         self._set_list_header_if_not_empty(msg, "To", self.to)
+         self._set_list_header_if_not_empty(msg, "Cc", self.cc)
+         self._set_list_header_if_not_empty(msg, "Reply-To", self.reply_to)
+@@ -566,7 +571,11 @@ class EmailMessage:
+             msg[header] = self.extra_headers[header]
+         except KeyError:
+             if values:
+-                msg[header] = ", ".join(str(v) for v in values)
++                msg[header] = (
++                    values
++                    if all(isinstance(v, Address) for v in values)
++                    else ", ".join(str(v) for v in values)
++                )
+ 
+     def _idna_encode_address_header_domains(self, msg):
+         """
+diff --git a/docs/releases/6.1.txt b/docs/releases/6.1.txt
+index 78d4e32001..f599bd8839 100644
+--- a/docs/releases/6.1.txt
++++ b/docs/releases/6.1.txt
+@@ -250,6 +250,11 @@ Email
+ * A new ``mail.W001`` system check warns when :setting:`MAILERS` is defined but
+   does not include a ``'default'`` entry.
+ 
++* Django's built-in email backends now support Python's
++  :class:`email.headerregistry.Address` objects in any email address field
++  (such as ``from_email``, ``to``, ``cc``, ``bcc``, and ``reply_to``), in
++  addition to strings. See :ref:`formatting-addresses`.
++
+ Forms
+ ~~~~~
+ 
+diff --git a/docs/topics/email.txt b/docs/topics/email.txt
+index f2bda1bda8..010bdeee87 100644
+--- a/docs/topics/email.txt
++++ b/docs/topics/email.txt
+@@ -223,11 +223,12 @@ are required.
+ 
+ * ``subject``: A string.
+ * ``message``: A string.
+-* ``from_email``: A string. If ``None``, Django will use the value of the
+-  :setting:`DEFAULT_FROM_EMAIL` setting.
+-* ``recipient_list``: A list of strings, each an email address. Each
+-  member of ``recipient_list`` will see the other recipients in the "To:"
+-  field of the email message.
++* ``from_email``: A string or :class:`~email.headerregistry.Address`. If
++  ``None``, Django will use the value of the :setting:`DEFAULT_FROM_EMAIL`
++  setting.
++* ``recipient_list``: A list of email addresses, each a string or
++  :class:`~email.headerregistry.Address`. Each member of ``recipient_list``
++  will see the other recipients in the "To:" field of the email message.
+ 
+ The following parameters are optional, and must be given as keyword arguments
+ if used.
+@@ -495,11 +496,13 @@ email backend API :ref:`provides an alternative
+     * ``body``: The body text. This should be a plain text message.
+ 
+     * ``from_email``: The sender's address. Both ``fred@example.com`` and
+-      ``"Fred" <fred@example.com>`` forms are supported (see
++      ``"Fred" <fred@example.com>`` forms are supported, as are
++      :class:`~email.headerregistry.Address` objects (see
+       :ref:`formatting-addresses`). If omitted, the
+       :setting:`DEFAULT_FROM_EMAIL` setting is used.
+ 
+-    * ``to``: A list or tuple of recipient addresses.
++    * ``to``: A list or tuple of recipient addresses (strings or
++      :class:`~email.headerregistry.Address` objects).
+ 
+     The following parameters must be given as keyword arguments if used:
+ 

@@ -1,0 +1,142 @@
+diff --git a/changelog/15290.deprecation.rst b/changelog/15290.deprecation.rst
+new file mode 100644
+index 000000000..3877d41bb
+--- /dev/null
++++ b/changelog/15290.deprecation.rst
+@@ -0,0 +1 @@
++Passing a numeric string such as ``"2"`` to :confval:`verbosity_assertions`, :confval:`verbosity_test_cases` or :confval:`verbosity_subtests` in native TOML configuration is deprecated and emits a ``pytest.PytestRemovedIn10Warning``. Use a native integer (``verbosity_assertions = 2``) instead. See :ref:`numeric-string-verbosity-options-in-toml`.
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index 328411a9f..0bb172ed9 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -14,6 +14,30 @@ Deprecated Features
+ Below is a complete list of all pytest features which are considered deprecated. Using those features will issue
+ :class:`~pytest.PytestWarning` or subclasses, which can be filtered using :ref:`standard warning filters <warnings>`.
+ 
++.. _numeric-string-verbosity-options-in-toml:
++
++Numeric strings for verbosity options in TOML
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++.. deprecated:: 9.2
++
++Passing a numeric string such as ``"2"`` to :confval:`verbosity_assertions`,
++:confval:`verbosity_test_cases` or :confval:`verbosity_subtests` in native TOML
++configuration is deprecated. Use a native integer instead.
++
++.. code-block:: toml
++
++    # Deprecated
++    [pytest]
++    verbosity_assertions = "2"
++
++    # Use instead
++    [pytest]
++    verbosity_assertions = 2
++
++The ``"auto"`` value is not affected. Support for numeric strings will be removed in pytest 10.
++
++
+ .. _terminalreporter-write-line-bytes:
+ 
+ Passing ``bytes`` to ``TerminalReporter.write_line()``
+diff --git a/doc/en/reference/reference.rst b/doc/en/reference/reference.rst
+index 87abcc5f7..cad24e93e 100644
+--- a/doc/en/reference/reference.rst
++++ b/doc/en/reference/reference.rst
+@@ -2778,6 +2778,9 @@ passed multiple times. The expected format is ``name=value``. For example::
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
+ 
++    .. deprecated:: 9.2
++        Passing a numeric string (e.g. ``"2"``) in TOML configuration is deprecated, use an integer instead.
++
+     Set a verbosity level specifically for assertion related output, overriding the application wide level.
+ 
+     .. tab:: toml
+@@ -2830,6 +2833,9 @@ passed multiple times. The expected format is ``name=value``. For example::
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
+ 
++    .. deprecated:: 9.2
++        Passing a numeric string (e.g. ``"2"``) in TOML configuration is deprecated, use an integer instead.
++
+     Set the verbosity level specifically for **passed** subtests.
+ 
+     .. tab:: toml
+@@ -2861,6 +2867,9 @@ passed multiple times. The expected format is ``name=value``. For example::
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
+ 
++    .. deprecated:: 9.2
++        Passing a numeric string (e.g. ``"2"``) in TOML configuration is deprecated, use an integer instead.
++
+     Set a verbosity level specifically for test case execution related output, overriding the application wide level.
+ 
+     .. tab:: toml
+diff --git a/src/_pytest/config/__init__.py b/src/_pytest/config/__init__.py
+index 6aada463e..9055ce1a6 100644
+--- a/src/_pytest/config/__init__.py
++++ b/src/_pytest/config/__init__.py
+@@ -1261,6 +1261,7 @@ class Config:
+         self.trace = self.pluginmanager.trace.root.get("config")
+         self.hook = self.pluginmanager.hook
+         self._inicache: dict[str, Any] = {}
++        self._warned_verbosity_strings: set[str] = set()
+         self._inicfg: ConfigDict = {}
+         self._cleanup_stack = contextlib.ExitStack()
+         self.pluginmanager.register(self, "pytestconfig")
+@@ -2271,12 +2272,23 @@ class Config:
+         if isinstance(level, int):
+             return level
+         try:
+-            return int(level)
++            int_level = int(level)
+         except ValueError:
+             raise UsageError(
+                 f"{self.inipath}: config option '{ini_name}' expects an int "
+                 f"or 'auto', got {level!r}"
+             ) from None
++        # A numeric str only gets here from TOML: in ini mode the int member
++        # of the option type already converted it.
++        if ini_name not in self._warned_verbosity_strings:
++            self._warned_verbosity_strings.add(ini_name)
++            self.issue_config_time_warning(
++                _pytest.deprecated.TOML_VERBOSITY_STRING.format(
++                    name=ini_name, value=level
++                ),
++                stacklevel=2,
++            )
++        return int_level
+ 
+     @staticmethod
+     def _verbosity_ini_name(verbosity_type: str) -> str:
+@@ -2296,8 +2308,8 @@ class Config:
+         parser.addini(
+             Config._verbosity_ini_name(verbosity_type),
+             help=help,
+-            # str rather than Literal["auto"]: numeric strings stay accepted
+-            # in TOML for backward compatibility, see get_verbosity.
++            # str rather than Literal["auto"]: numeric strings in TOML are
++            # deprecated but still accepted, see get_verbosity.
+             type=int | str,
+             default=Config._VERBOSITY_INI_DEFAULT,
+         )
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index 98b7e112b..039ee4fa0 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -170,6 +170,13 @@ TERMINAL_WRITE_LINE_BYTES = UnformattedWarning(
+     "See https://docs.pytest.org/en/stable/deprecations.html#terminalreporter-write-line-bytes",
+ )
+ 
++TOML_VERBOSITY_STRING = UnformattedWarning(
++    PytestRemovedIn10Warning,
++    'Passing a numeric string ({value!r}) for the "{name}" option in TOML configuration is deprecated, '
++    "use a native integer instead (e.g. {name} = {value}).\n"
++    "See https://docs.pytest.org/en/stable/deprecations.html#numeric-string-verbosity-options-in-toml",
++)
++
+ 
+ def check_ispytest(ispytest: bool) -> None:
+     if not ispytest:

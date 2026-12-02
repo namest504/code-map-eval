@@ -1,0 +1,118 @@
+diff --git a/changelog/15290.deprecation.rst b/changelog/15290.deprecation.rst
+index eb675995f..f09d541a5 100644
+--- a/changelog/15290.deprecation.rst
++++ b/changelog/15290.deprecation.rst
+@@ -1 +1 @@
+-Numeric strings such as ``"2"`` for :confval:`verbosity_assertions`, :confval:`verbosity_test_cases` and :confval:`verbosity_subtests` in native TOML configuration are deprecated, use integers instead -- see :ref:`toml-verbosity-strings`.
++Numeric strings such as ``"2"`` for :confval:`verbosity_assertions`, :confval:`verbosity_test_cases`, :confval:`verbosity_subtests` and ``"3"`` for :confval:`tmp_path_retention_count` in native TOML configuration are deprecated, use integers instead -- see :ref:`toml-numeric-strings`.
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index e45e92099..8f93b8b10 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -14,25 +14,28 @@ Deprecated Features
+ Below is a complete list of all pytest features which are considered deprecated. Using those features will issue
+ :class:`~pytest.PytestWarning` or subclasses, which can be filtered using :ref:`standard warning filters <warnings>`.
+ 
+-.. _toml-verbosity-strings:
++.. _toml-numeric-strings:
+ 
+-Numeric strings for verbosity options in TOML
+-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++Numeric strings for integer options in TOML
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 
+ .. deprecated:: 9.2.1
+ 
+-In native TOML configuration, :confval:`verbosity_assertions`,
+-:confval:`verbosity_test_cases` and :confval:`verbosity_subtests` take an
+-integer or ``"auto"``. Numeric strings are still accepted for backward
+-compatibility, but issue a deprecation warning and will be rejected in pytest 10.
++In native TOML configuration, integer options such as
++:confval:`verbosity_assertions`, :confval:`verbosity_test_cases`,
++:confval:`verbosity_subtests` and :confval:`tmp_path_retention_count` take
++integer values. Numeric strings are still accepted for backward compatibility,
++but issue a deprecation warning and will be rejected in pytest 10.
+ 
+ .. code-block:: toml
+ 
+     # Deprecated
+     verbosity_assertions = "2"
++    tmp_path_retention_count = "3"
+ 
+     # Use this instead
+     verbosity_assertions = 2
++    tmp_path_retention_count = 3
+ 
+ INI files are not affected, since all their values are strings.
+ 
+diff --git a/src/_pytest/config/__init__.py b/src/_pytest/config/__init__.py
+index 9055ce1a6..d19722287 100644
+--- a/src/_pytest/config/__init__.py
++++ b/src/_pytest/config/__init__.py
+@@ -2283,7 +2283,7 @@ class Config:
+         if ini_name not in self._warned_verbosity_strings:
+             self._warned_verbosity_strings.add(ini_name)
+             self.issue_config_time_warning(
+-                _pytest.deprecated.TOML_VERBOSITY_STRING.format(
++                _pytest.deprecated.TOML_NUMERIC_STRING.format(
+                     name=ini_name, value=level
+                 ),
+                 stacklevel=2,
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index 3e30c00ad..c6999dd54 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -114,11 +114,11 @@ INI_STRING_TYPE_NON_STR_VALUE = PytestRemovedIn10Warning(
+     '(e.g. type="args") instead of relying on the implicit string default.'
+ )
+ 
+-TOML_VERBOSITY_STRING = UnformattedWarning(
++TOML_NUMERIC_STRING = UnformattedWarning(
+     PytestRemovedIn10Warning,
+     "{name} = {value!r} in TOML configuration is deprecated, "
+     "use an integer instead: {name} = {value}\n"
+-    "See https://docs.pytest.org/en/stable/deprecations.html#toml-verbosity-strings",
++    "See https://docs.pytest.org/en/stable/deprecations.html#toml-numeric-strings",
+ )
+ 
+ # You want to make some `__init__` or function "private".
+diff --git a/src/_pytest/tmpdir.py b/src/_pytest/tmpdir.py
+index ca94fdde1..3e68606f8 100644
+--- a/src/_pytest/tmpdir.py
++++ b/src/_pytest/tmpdir.py
+@@ -30,6 +30,7 @@ from _pytest.config import ExitCode
+ from _pytest.config import hookimpl
+ from _pytest.config.argparsing import Parser
+ from _pytest.deprecated import check_ispytest
++from _pytest.deprecated import TOML_NUMERIC_STRING
+ from _pytest.fixtures import fixture
+ from _pytest.fixtures import FixtureRequest
+ from _pytest.monkeypatch import MonkeyPatch
+@@ -97,7 +98,18 @@ class TempPathFactory:
+         :meta private:
+         """
+         check_ispytest(_ispytest)
+-        count = int(config.getini("tmp_path_retention_count"))
++        count = config.getini("tmp_path_retention_count")
++        if isinstance(count, str):
++            # A str only gets here from TOML: in ini mode the int member of
++            # the option type already converted it.
++            value = count
++            count = int(value)
++            config.issue_config_time_warning(
++                TOML_NUMERIC_STRING.format(
++                    name="tmp_path_retention_count", value=value
++                ),
++                stacklevel=2,
++            )
+         if count < 0:
+             raise ValueError(
+                 f"tmp_path_retention_count must be >= 0. Current input: {count}."
+@@ -299,6 +311,7 @@ def pytest_addoption(parser: Parser) -> None:
+         "tmp_path_retention_count",
+         help="How many sessions should we keep the `tmp_path` directories, according to `tmp_path_retention_policy`.",
+         default=3,
++        # str: numeric strings in TOML are deprecated but still accepted.
+         type=int | str,
+     )
+ 

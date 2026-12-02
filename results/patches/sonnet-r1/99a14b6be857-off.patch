@@ -1,0 +1,97 @@
+diff --git a/django/core/checks/__init__.py b/django/core/checks/__init__.py
+index faca2a337d..7f2f21989d 100644
+--- a/django/core/checks/__init__.py
++++ b/django/core/checks/__init__.py
+@@ -20,6 +20,7 @@ import django.core.checks.commands  # NOQA isort:skip
+ import django.core.checks.compatibility.django_4_0  # NOQA isort:skip
+ import django.core.checks.database  # NOQA isort:skip
+ import django.core.checks.files  # NOQA isort:skip
++import django.core.checks.mail  # NOQA isort:skip
+ import django.core.checks.model_checks  # NOQA isort:skip
+ import django.core.checks.security.base  # NOQA isort:skip
+ import django.core.checks.security.csrf  # NOQA isort:skip
+diff --git a/django/core/checks/mail.py b/django/core/checks/mail.py
+new file mode 100644
+index 0000000000..c398421444
+--- /dev/null
++++ b/django/core/checks/mail.py
+@@ -0,0 +1,25 @@
++from django.conf import settings
++from django.core.mail import DEFAULT_MAILER_ALIAS
++
++from . import Tags, Warning, register
++
++W001 = Warning(
++    "You haven't defined a '%s' mailer in your MAILERS setting." % DEFAULT_MAILER_ALIAS,
++    hint=(
++        "Django's mail functions use the '%s' mailer unless told otherwise. "
++        "Attempts to send email without specifying a mailer will fail."
++        % DEFAULT_MAILER_ALIAS
++    ),
++    id="mail.W001",
++)
++
++
++@register(Tags.mail)
++def check_default_mailer_is_configured(app_configs, **kwargs):
++    # RemovedInDjango70Warning: Remove the hasattr() test. Without MAILERS,
++    # the default mailer is created from the deprecated email settings.
++    if not hasattr(settings, "MAILERS"):
++        return []
++    if DEFAULT_MAILER_ALIAS not in settings.MAILERS:
++        return [W001]
++    return []
+diff --git a/django/core/checks/registry.py b/django/core/checks/registry.py
+index 257dadac41..32657ce12c 100644
+--- a/django/core/checks/registry.py
++++ b/django/core/checks/registry.py
+@@ -17,6 +17,7 @@ class Tags:
+     compatibility = "compatibility"
+     database = "database"
+     files = "files"
++    mail = "mail"
+     models = "models"
+     security = "security"
+     signals = "signals"
+diff --git a/docs/ref/checks.txt b/docs/ref/checks.txt
+index 4627367823..a2306117b9 100644
+--- a/docs/ref/checks.txt
++++ b/docs/ref/checks.txt
+@@ -84,6 +84,7 @@ Django's system checks are organized using the following tags:
+   or if you specify configured database aliases using the ``--database`` option
+   when calling the :djadmin:`check` command.
+ * ``files``: Checks files related configuration.
++* ``mail``: Checks :setting:`MAILERS` configuration.
+ * ``models``: Checks of model, field, and manager definitions.
+ * ``security``: Checks security related configuration.
+ * ``signals``: Checks on signal declarations and handler registrations.
+@@ -151,6 +152,15 @@ If you're using MySQL or MariaDB, the following checks will be performed:
+ * **mysql.W003**: MySQL/MariaDB may not allow unique ``CharField``\s to have a
+   ``max_length`` > 255.
+ 
++Email
++-----
++
++The following checks verify that your :setting:`MAILERS` setting is correctly
++configured:
++
++* **mail.W001**: You haven't defined a ``'default'`` mailer in your
++  :setting:`MAILERS` setting.
++
+ Managing files
+ --------------
+ 
+diff --git a/docs/releases/6.1.txt b/docs/releases/6.1.txt
+index 03a9b8cdfd..04a161386d 100644
+--- a/docs/releases/6.1.txt
++++ b/docs/releases/6.1.txt
+@@ -109,6 +109,9 @@ You can select a mailer with the new ``using`` argument to :ref:`email sending
+ :data:`mail.mailers[alias] <django.core.mail.mailers>`. See
+ :doc:`/topics/email` for more details.
+ 
++A new ``mail.W001`` :doc:`system check </ref/checks>` warns when
++:setting:`MAILERS` is defined without a ``"default"`` entry.
++
+ :setting:`MAILERS` is not yet enabled by default in existing projects. It will
+ replace :setting:`EMAIL_BACKEND` and related ``EMAIL_*`` settings in Django
+ 7.0. Until then, the older settings will continue to work but will issue

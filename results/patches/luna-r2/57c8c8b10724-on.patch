@@ -1,0 +1,104 @@
+diff --git a/django/contrib/admin/checks.py b/django/contrib/admin/checks.py
+index e6933045e5..c3fde664fe 100644
+--- a/django/contrib/admin/checks.py
++++ b/django/contrib/admin/checks.py
+@@ -190,6 +190,7 @@ class BaseModelAdminChecks:
+             *self._check_view_on_site_url(admin_obj),
+             *self._check_ordering(admin_obj),
+             *self._check_readonly_fields(admin_obj),
++            *self._check_delete_confirmation_max_display(admin_obj),
+         ]
+ 
+     def _check_autocomplete_fields(self, obj):
+@@ -824,6 +825,25 @@ class BaseModelAdminChecks:
+             else:
+                 return []
+ 
++    def _check_delete_confirmation_max_display(self, obj):
++        """Check that delete_confirmation_max_display is
++        a non-negative integer or None."""
++
++        if obj.delete_confirmation_max_display is None:
++            return []
++        if (
++            not isinstance(obj.delete_confirmation_max_display, int)
++            or obj.delete_confirmation_max_display < 0
++        ):
++            return must_be(
++                "a non-negative integer or None",
++                option="delete_confirmation_max_display",
++                obj=obj,
++                id="admin.E041",
++            )
++        else:
++            return []
++
+ 
+ class ModelAdminChecks(BaseModelAdminChecks):
+     def check(self, admin_obj, **kwargs):
+@@ -842,7 +862,6 @@ class ModelAdminChecks(BaseModelAdminChecks):
+             *self._check_search_fields(admin_obj),
+             *self._check_date_hierarchy(admin_obj),
+             *self._check_actions(admin_obj),
+-            *self._check_delete_confirmation_max_display(admin_obj),
+         ]
+ 
+     def _check_save_as(self, obj):
+@@ -1093,24 +1112,6 @@ class ModelAdminChecks(BaseModelAdminChecks):
+         else:
+             return []
+ 
+-    def _check_delete_confirmation_max_display(self, obj):
+-        """Check that delete_confirmation_max_display is
+-        a non-negative integer or None."""
+-
+-        if obj.delete_confirmation_max_display is None:
+-            return []
+-        if (
+-            not isinstance(obj.delete_confirmation_max_display, int)
+-            or obj.delete_confirmation_max_display < 0
+-        ):
+-            return must_be(
+-                "a non-negative integer or None",
+-                option="delete_confirmation_max_display",
+-                obj=obj,
+-                id="admin.E131",
+-            )
+-        else:
+-            return []
+ 
+     def _check_list_per_page(self, obj):
+         """Check that list_per_page is an integer."""
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 83faff961d..98bf03f008 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -189,6 +189,7 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
+     ordering = None
+     sortable_by = None
+     view_on_site = True
++    delete_confirmation_max_display = None
+     show_full_result_count = True
+     checks_class = BaseModelAdminChecks
+ 
+@@ -704,7 +705,6 @@ class ModelAdmin(BaseModelAdmin):
+     add_form_template = None
+     change_form_template = None
+     change_list_template = None
+-    delete_confirmation_max_display = None
+     delete_confirmation_template = None
+     delete_selected_confirmation_template = None
+     object_history_template = None
+diff --git a/docs/ref/checks.txt b/docs/ref/checks.txt
+index f6fedf87d3..84c1a24983 100644
+--- a/docs/ref/checks.txt
++++ b/docs/ref/checks.txt
+@@ -819,7 +819,7 @@ with the admin site:
+   method for the ``<action>`` action.
+ * **admin.E130**: ``__name__`` attributes of actions defined in
+   ``<modeladmin>`` must be unique. Name ``<name>`` is not unique.
+-* **admin.E131**: The value of ``delete_confirmation_max_display`` must be a
++* **admin.E041**: The value of ``delete_confirmation_max_display`` must be a
+   non-negative integer or ``None``.
+ 
+ ``InlineModelAdmin``

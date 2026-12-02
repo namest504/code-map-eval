@@ -1,0 +1,159 @@
+diff --git a/src/_pytest/runner.py b/src/_pytest/runner.py
+index 27c573984..629796598 100644
+--- a/src/_pytest/runner.py
++++ b/src/_pytest/runner.py
+@@ -296,12 +296,8 @@ class CallInfo(Generic[TResult]):
+     _result: TResult | None
+     #: The captured exception of the call, if it raised.
+     excinfo: ExceptionInfo[BaseException] | None
+-    #: The system time when the call started, in seconds since the epoch.
+-    start: float
+-    #: The system time when the call ended, in seconds since the epoch.
+-    stop: float
+-    #: The call duration, in seconds.
+-    duration: float
++    # The timing of the call; ``start``, ``stop`` and ``duration`` are views on it.
++    _duration: timing.Duration
+     #: The context of invocation: "collect", "setup", "call" or "teardown".
+     when: Literal["collect", "setup", "call", "teardown"]
+ 
+@@ -309,9 +305,7 @@ class CallInfo(Generic[TResult]):
+         self,
+         result: TResult | None,
+         excinfo: ExceptionInfo[BaseException] | None,
+-        start: float,
+-        stop: float,
+-        duration: float,
++        duration: timing.Duration,
+         when: Literal["collect", "setup", "call", "teardown"],
+         *,
+         _ispytest: bool = False,
+@@ -319,11 +313,41 @@ class CallInfo(Generic[TResult]):
+         check_ispytest(_ispytest)
+         self._result = result
+         self.excinfo = excinfo
+-        self.start = start
+-        self.stop = stop
+-        self.duration = duration
++        self._duration = duration
+         self.when = when
+ 
++    @property
++    def start(self) -> float:
++        """The system time when the call started, in seconds since the epoch."""
++        return self._duration.start.time
++
++    @start.setter
++    def start(self, value: float) -> None:
++        start = dataclasses.replace(self._duration.start, time=value)
++        self._duration = dataclasses.replace(self._duration, start=start)
++
++    @property
++    def stop(self) -> float:
++        """The system time when the call ended, in seconds since the epoch."""
++        return self._duration.stop.time
++
++    @stop.setter
++    def stop(self, value: float) -> None:
++        stop = dataclasses.replace(self._duration.stop, time=value)
++        self._duration = dataclasses.replace(self._duration, stop=stop)
++
++    @property
++    def duration(self) -> float:
++        """The call duration, in seconds."""
++        return self._duration.seconds
++
++    @duration.setter
++    def duration(self, value: float) -> None:
++        stop = dataclasses.replace(
++            self._duration.stop, perf_count=self._duration.start.perf_count + value
++        )
++        self._duration = dataclasses.replace(self._duration, stop=stop)
++
+     @property
+     def result(self) -> TResult:
+         """The return value of the call, if it didn't raise.
+@@ -364,14 +388,11 @@ class CallInfo(Generic[TResult]):
+             if reraise is not None and isinstance(excinfo.value, reraise):
+                 raise
+             result = None
+-        duration = instant.elapsed()
+         return cls(
+-            start=duration.start.time,
+-            stop=duration.stop.time,
+-            duration=duration.seconds,
+-            when=when,
+             result=result,
+             excinfo=excinfo,
++            duration=instant.elapsed(),
++            when=when,
+             _ispytest=True,
+         )
+ 
+diff --git a/src/_pytest/subtests.py b/src/_pytest/subtests.py
+index 0c66e289a..88afae028 100644
+--- a/src/_pytest/subtests.py
++++ b/src/_pytest/subtests.py
+@@ -11,7 +11,7 @@ from contextlib import contextmanager
+ from contextlib import ExitStack
+ from contextlib import nullcontext
+ import dataclasses
+-import time
++from _pytest import timing
+ from types import TracebackType
+ from typing import Any
+ from typing import TYPE_CHECKING
+@@ -216,8 +216,7 @@ class _SubTestContextManager:
+     def __enter__(self) -> None:
+         __tracebackhide__ = True
+ 
+-        self._start = time.time()
+-        self._precise_start = time.perf_counter()
++        self._start = timing.Instant()
+         self._exc_info = None
+ 
+         self._exit_stack = ExitStack()
+@@ -242,15 +241,11 @@ class _SubTestContextManager:
+ 
+         self._exit_stack.close()
+ 
+-        precise_stop = time.perf_counter()
+-        duration = precise_stop - self._precise_start
+-        stop = time.time()
++        duration = self._start.elapsed()
+ 
+         call_info = CallInfo[None](
+             None,
+             exc_info,
+-            start=self._start,
+-            stop=stop,
+             duration=duration,
+             when="call",
+             _ispytest=True,
+diff --git a/src/_pytest/unittest.py b/src/_pytest/unittest.py
+index 2c9e0dcb8..6e13a64e5 100644
+--- a/src/_pytest/unittest.py
++++ b/src/_pytest/unittest.py
+@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
+ from unittest import TestCase
+ 
+ from _pytest import fixtures
++from _pytest import timing
+ import _pytest._code
+ from _pytest._code import ExceptionInfo
+ from _pytest.compat import assert_never
+@@ -441,12 +442,11 @@ class TestCaseFunction(Function):
+             case unreachable:
+                 assert_never(unreachable)
+ 
++        instant = timing.Instant()
+         call_info = CallInfo[None](
+             None,
+             exception_info,
+-            start=0,
+-            stop=0,
+-            duration=0,
++            duration=timing.Duration(start=instant, stop=instant),
+             when="call",
+             _ispytest=True,
+         )

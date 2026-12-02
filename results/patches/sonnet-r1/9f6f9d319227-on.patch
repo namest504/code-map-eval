@@ -1,0 +1,160 @@
+diff --git a/changelog/+iter_markers_mro.bugfix.rst b/changelog/+iter_markers_mro.bugfix.rst
+new file mode 100644
+index 000000000..7af6830d5
+--- /dev/null
++++ b/changelog/+iter_markers_mro.bugfix.rst
+@@ -0,0 +1 @@
++:meth:`Node.iter_markers <_pytest.nodes.Node.iter_markers>` and :meth:`Node.get_closest_marker <_pytest.nodes.Node.get_closest_marker>` now return the markers of a class from closest to farthest, so a marker applied to a subclass takes precedence over the same marker applied to its base classes.
+diff --git a/src/_pytest/fixtures.py b/src/_pytest/fixtures.py
+index e3d6300b5..f821e9a48 100644
+--- a/src/_pytest/fixtures.py
++++ b/src/_pytest/fixtures.py
+@@ -1959,7 +1959,9 @@ class FixtureManager:
+ 
+     def _getusefixturesnames(self, node: nodes.Item) -> Iterator[str]:
+         """Return the names of usefixtures fixtures visible to node."""
+-        for marker_node, mark in node.iter_markers_with_node(name="usefixtures"):
++        for marker_node, mark in node._iter_markers_with_node(
++            name="usefixtures", closest_first=False
++        ):
+             if not mark.args:
+                 marker_node.warn(
+                     PytestWarning(
+diff --git a/src/_pytest/nodes.py b/src/_pytest/nodes.py
+index b6578ecf9..bc404f480 100644
+--- a/src/_pytest/nodes.py
++++ b/src/_pytest/nodes.py
+@@ -352,6 +352,8 @@ class Node(abc.ABC, metaclass=NodeMeta):
+     def iter_markers(self, name: str | None = None) -> Iterator[Mark]:
+         """Iterate over all markers of the node.
+ 
++        The markers are returned from closest to farthest.
++
+         :param name: If given, filter the results by the name attribute.
+         :returns: An iterator of the markers of the node.
+         """
+@@ -362,14 +364,48 @@ class Node(abc.ABC, metaclass=NodeMeta):
+     ) -> Iterator[tuple[Node, Mark]]:
+         """Iterate over all markers of the node.
+ 
++        The markers are returned from closest to farthest.
++
+         :param name: If given, filter the results by the name attribute.
+         :returns: An iterator of (node, mark) tuples.
+         """
++        yield from self._iter_markers_with_node(name)
++
++    def _iter_markers_with_node(
++        self, name: str | None = None, *, closest_first: bool = True
++    ) -> Iterator[tuple[Node, Mark]]:
++        """Iterate over all markers of the node, as (node, mark) tuples.
++
++        The collection chain is always walked from closest to farthest.
++        ``closest_first`` only selects how a single node's own markers are
++        ordered: closest-first (the default, what :meth:`iter_markers` and
++        :meth:`get_closest_marker` want) or in ``own_markers`` storage order.
++
++        The two differ only on nodes that inherit markers -- a
++        :class:`~pytest.Class` and its MRO -- where storage order is
++        base-first. Consumers that compose markers rather than look one up,
++        such as ``usefixtures`` and ``parametrize``, want storage order so
++        that the composition keeps running base-first.
++        """
+         for node in self.iter_parents():
+-            for mark in node.own_markers:
++            marks = (
++                node._iter_own_markers_closest_first()
++                if closest_first
++                else node.own_markers
++            )
++            for mark in marks:
+                 if name is None or getattr(mark, "name", None) == name:
+                     yield node, mark
+ 
++    def _iter_own_markers_closest_first(self) -> Iterable[Mark]:
++        """Yield own markers in closest-first order.
++
++        For most nodes this is just own_markers in order.
++        Overridden by nodes whose own_markers contain markers from
++        multiple levels (e.g. Class nodes with MRO-inherited markers).
++        """
++        return self.own_markers
++
+     @overload
+     def get_closest_marker(self, name: str) -> Mark | None: ...
+ 
+diff --git a/src/_pytest/pytester.py b/src/_pytest/pytester.py
+index bbc740e95..287a55bb9 100644
+--- a/src/_pytest/pytester.py
++++ b/src/_pytest/pytester.py
+@@ -970,7 +970,9 @@ class Pytester:
+             raise ValueError("pytester_example_dir is unset, can't copy examples")
+         example_dir: Path = self._request.config.rootpath / example_dir_
+ 
+-        for extra_element in self._request.node.iter_markers("pytester_example_path"):
++        for _, extra_element in self._request.node._iter_markers_with_node(
++            "pytester_example_path", closest_first=False
++        ):
+             assert extra_element.args
+             example_dir = example_dir.joinpath(*extra_element.args)
+ 
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 21b244ff6..41b0da807 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -140,7 +140,9 @@ def pytest_addoption(parser: Parser) -> None:
+ 
+ 
+ def pytest_generate_tests(metafunc: Metafunc) -> None:
+-    for marker in metafunc.definition.iter_markers(name="parametrize"):
++    for _, marker in metafunc.definition._iter_markers_with_node(
++        name="parametrize", closest_first=False
++    ):
+         metafunc.parametrize(*marker.args, **marker.kwargs, _param_mark=marker)
+ 
+ 
+@@ -774,6 +776,29 @@ class Class(PyCollector):
+     def newinstance(self):
+         return self.obj()
+ 
++    def _iter_own_markers_closest_first(self) -> Iterable[Mark]:
++        # ``own_markers`` holds the inherited marks base-first (one chunk per
++        # class in the MRO, reversed). Rebuild them closest-first, keeping
++        # marks added dynamically via ``add_marker`` on their side of the
++        # inherited block.
++        mro = self.obj.__mro__  # Populates own_markers.
++        inherited = [
++            mark
++            for klass in mro
++            for mark in get_unpacked_marks(klass, consider_mro=False)
++        ]
++        pending = Counter(id(mark) for mark in inherited)
++        before: list[Mark] = []
++        after: list[Mark] = []
++        target = before
++        for mark in self.own_markers:
++            if pending[id(mark)] > 0:
++                pending[id(mark)] -= 1
++                target = after
++            else:
++                target.append(mark)
++        return [*before, *inherited, *after]
++
+     def collect(self) -> Iterable[nodes.Item | nodes.Collector]:
+         if not safe_getattr(self.obj, "__test__", True):
+             return []
+diff --git a/src/_pytest/warnings.py b/src/_pytest/warnings.py
+index 2c721d6e3..f933724aa 100644
+--- a/src/_pytest/warnings.py
++++ b/src/_pytest/warnings.py
+@@ -34,7 +34,9 @@ def catch_warnings_for_item(
+         # apply filters from "filterwarnings" marks
+         nodeid = "" if item is None else item.nodeid
+         if item is not None:
+-            for mark in item.iter_markers(name="filterwarnings"):
++            for _, mark in item._iter_markers_with_node(
++                name="filterwarnings", closest_first=False
++            ):
+                 for arg in mark.args:
+                     warnings.filterwarnings(*parse_warning_filter(arg, escape=False))
+ 

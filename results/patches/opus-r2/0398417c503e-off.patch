@@ -1,0 +1,116 @@
+diff --git a/django/db/migrations/serializer.py b/django/db/migrations/serializer.py
+index 17dc95fe6e..8d361e00a2 100644
+--- a/django/db/migrations/serializer.py
++++ b/django/db/migrations/serializer.py
+@@ -18,6 +18,7 @@ from django.db.migrations.operations.base import Operation
+ from django.db.migrations.utils import COMPILED_REGEX_TYPE, RegexObject
+ from django.db.models.deletion import DatabaseOnDelete
+ from django.utils.functional import LazyObject, Promise
++from django.utils.module_loading import qualname
+ from django.utils.version import get_docs_version
+ 
+ FUNCTION_TYPES = (types.FunctionType, types.BuiltinFunctionType, types.MethodType)
+@@ -202,14 +203,15 @@ class FunctionTypeSerializer(BaseSerializer):
+ 
+         module_name = self.value.__module__
+ 
+-        if "<" not in self.value.__qualname__:  # Qualname can include <locals>
+-            return "%s.%s" % (module_name, self.value.__qualname__), {
+-                "import %s" % self.value.__module__
+-            }
++        try:
++            name = qualname(self.value)
++        except ValueError as e:
++            raise ValueError(
++                "Could not find function %s in %s.\n"
++                % (self.value.__name__, module_name)
++            ) from e
+ 
+-        raise ValueError(
+-            "Could not find function %s in %s.\n" % (self.value.__name__, module_name)
+-        )
++        return name, {"import %s" % module_name}
+ 
+ 
+ class FunctoolsPartialSerializer(BaseSerializer):
+@@ -342,9 +344,7 @@ class TypeSerializer(BaseSerializer):
+             if module == builtins.__name__:
+                 return self.value.__name__, set()
+             else:
+-                return "%s.%s" % (module, self.value.__qualname__), {
+-                    "import %s" % module
+-                }
++                return qualname(self.value), {"import %s" % module}
+ 
+ 
+ class UUIDSerializer(BaseSerializer):
+diff --git a/django/utils/module_loading.py b/django/utils/module_loading.py
+index 70f26d746e..8fc41db0bc 100644
+--- a/django/utils/module_loading.py
++++ b/django/utils/module_loading.py
+@@ -48,6 +48,24 @@ def import_string(dotted_path):
+         return import_target
+ 
+ 
++def qualname(obj):
++    """
++    Return the fully qualified dotted path of a class or function, i.e. its
++    module path joined with its qualified name, such that passing the result
++    to import_string() returns the object.
++
++    Raise ValueError if the object is not importable by that path, e.g. when
++    it's defined inside a function (<locals>) or is a lambda.
++    """
++    name = obj.__qualname__
++    if "<" in name:
++        raise ValueError(
++            "Cannot determine an importable path for %r: %s is not a "
++            "top-level or nested class/function." % (obj, name)
++        )
++    return "%s.%s" % (obj.__module__, name)
++
++
+ def autodiscover_modules(*args, **kwargs):
+     """
+     Auto-discover INSTALLED_APPS modules and fail silently when
+diff --git a/docs/ref/utils.txt b/docs/ref/utils.txt
+index 08a264c1e0..16613eda68 100644
+--- a/docs/ref/utils.txt
++++ b/docs/ref/utils.txt
+@@ -842,6 +842,22 @@ Functions for working with Python modules.
+         Support for importing modules was added, along with deterministic
+         handling for ambiguous cases.
+ 
++.. function:: qualname(obj)
++
++    .. versionadded:: 6.2
++
++    Returns the fully qualified dotted path of a class or function, made of
++    its ``__module__`` and ``__qualname__`` attributes. This is the inverse of
++    :func:`import_string`. For example::
++
++        >>> from django.core.exceptions import ValidationError
++        >>> from django.utils.module_loading import qualname
++        >>> qualname(ValidationError)
++        'django.core.exceptions.ValidationError'
++
++    Raises :exc:`ValueError` if the object can't be imported by that path,
++    such as a lambda or an object defined inside a function.
++
+ ``django.utils.safestring``
+ ===========================
+ 
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index 4631c9dd2c..da30fe6395 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -258,6 +258,9 @@ Utilities
+   top-level modules did not work, and submodules only worked if already
+   imported.
+ 
++* The new :func:`.utils.module_loading.qualname` function returns the fully
++  qualified dotted path of a class or function.
++
+ * ...
+ 
+ Validators

@@ -1,0 +1,117 @@
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index 328411a9f..3296581bc 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -14,6 +14,18 @@ Deprecated Features
+ Below is a complete list of all pytest features which are considered deprecated. Using those features will issue
+ :class:`~pytest.PytestWarning` or subclasses, which can be filtered using :ref:`standard warning filters <warnings>`.
+ 
++
++.. _toml-verbosity-strings:
++
++String values for verbosity options in TOML
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++.. deprecated:: 9.2
++
++Using a string value for a verbosity option in the native ``[tool.pytest]`` TOML
++configuration is deprecated. Use an integer value instead. The string form remains
++temporarily accepted for compatibility.
++
+ .. _terminalreporter-write-line-bytes:
+ 
+ Passing ``bytes`` to ``TerminalReporter.write_line()``
+diff --git a/doc/en/reference/reference.rst b/doc/en/reference/reference.rst
+index 87abcc5f7..b395884b2 100644
+--- a/doc/en/reference/reference.rst
++++ b/doc/en/reference/reference.rst
+@@ -2777,6 +2777,7 @@ passed multiple times. The expected format is ``name=value``. For example::
+ 
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
++        String values in native TOML configuration are deprecated; use an integer instead.
+ 
+     Set a verbosity level specifically for assertion related output, overriding the application wide level.
+ 
+@@ -2829,6 +2830,7 @@ passed multiple times. The expected format is ``name=value``. For example::
+ 
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
++        String values in native TOML configuration are deprecated; use an integer instead.
+ 
+     Set the verbosity level specifically for **passed** subtests.
+ 
+@@ -2860,6 +2862,7 @@ passed multiple times. The expected format is ``name=value``. For example::
+ 
+     .. versionchanged:: 9.2
+         Added support for specifying the value as an integer in TOML configuration.
++        String values in native TOML configuration are deprecated; use an integer instead.
+ 
+     Set a verbosity level specifically for test case execution related output, overriding the application wide level.
+ 
+diff --git a/src/_pytest/config/__init__.py b/src/_pytest/config/__init__.py
+index 6aada463e..dfc73f12d 100644
+--- a/src/_pytest/config/__init__.py
++++ b/src/_pytest/config/__init__.py
+@@ -1260,6 +1260,7 @@ class Config:
+ 
+         self.trace = self.pluginmanager.trace.root.get("config")
+         self.hook = self.pluginmanager.hook
++        self._warned_verbosity_strings: set[str] = set()
+         self._inicache: dict[str, Any] = {}
+         self._inicfg: ConfigDict = {}
+         self._cleanup_stack = contextlib.ExitStack()
+@@ -2271,12 +2272,23 @@ class Config:
+         if isinstance(level, int):
+             return level
+         try:
+-            return int(level)
++            int_level = int(level)
+         except ValueError:
+             raise UsageError(
+                 f"{self.inipath}: config option '{ini_name}' expects an int "
+                 f"or 'auto', got {level!r}"
+             ) from None
++        # A numeric str only gets here from TOML: in ini mode the int member
++        # of the option type already converted it.
++        if ini_name not in self._warned_verbosity_strings:
++            self._warned_verbosity_strings.add(ini_name)
++            self.issue_config_time_warning(
++                _pytest.deprecated.TOML_VERBOSITY_STRING.format(
++                    name=ini_name, value=level
++                ),
++                stacklevel=2,
++            )
++        return int_level
+ 
+     @staticmethod
+     def _verbosity_ini_name(verbosity_type: str) -> str:
+@@ -2296,8 +2308,8 @@ class Config:
+         parser.addini(
+             Config._verbosity_ini_name(verbosity_type),
+             help=help,
+-            # str rather than Literal["auto"]: numeric strings stay accepted
+-            # in TOML for backward compatibility, see get_verbosity.
++            # str rather than Literal["auto"]: numeric strings in TOML are
++            # deprecated but still accepted, see get_verbosity.
+             type=int | str,
+             default=Config._VERBOSITY_INI_DEFAULT,
+         )
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index 98b7e112b..423922ee9 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -114,6 +114,13 @@ INI_STRING_TYPE_NON_STR_VALUE = PytestRemovedIn10Warning(
+     '(e.g. type="args") instead of relying on the implicit string default.'
+ )
+ 
++TOML_VERBOSITY_STRING = UnformattedWarning(
++    PytestDeprecationWarning,
++    "A string value for the TOML configuration option {name} is deprecated. "
++    "Use an integer instead (got {value!r}). "
++    "See https://docs.pytest.org/en/stable/deprecations.html#toml-verbosity-strings",
++)
++
+ # You want to make some `__init__` or function "private".
+ #
+ #   def my_private_function(some, args):

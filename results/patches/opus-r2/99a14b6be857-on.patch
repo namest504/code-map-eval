@@ -1,0 +1,99 @@
+diff --git a/django/core/checks/__init__.py b/django/core/checks/__init__.py
+index faca2a337d..7f2f21989d 100644
+--- a/django/core/checks/__init__.py
++++ b/django/core/checks/__init__.py
+@@ -20,6 +20,7 @@ import django.core.checks.commands  # NOQA isort:skip
+ import django.core.checks.compatibility.django_4_0  # NOQA isort:skip
+ import django.core.checks.database  # NOQA isort:skip
+ import django.core.checks.files  # NOQA isort:skip
++import django.core.checks.mail  # NOQA isort:skip
+ import django.core.checks.model_checks  # NOQA isort:skip
+ import django.core.checks.security.base  # NOQA isort:skip
+ import django.core.checks.security.csrf  # NOQA isort:skip
+diff --git a/django/core/checks/mail.py b/django/core/checks/mail.py
+new file mode 100644
+index 0000000000..fddab6a9b3
+--- /dev/null
++++ b/django/core/checks/mail.py
+@@ -0,0 +1,25 @@
++from django.conf import settings
++from django.core.mail.handler import DEFAULT_MAILER_ALIAS
++
++from . import Tags, Warning, register
++
++W001 = Warning(
++    f"You have not defined a {DEFAULT_MAILER_ALIAS!r} mailer in your MAILERS "
++    "setting.",
++    hint=(
++        "Sending email without specifying a mailer alias will raise "
++        "MailerDoesNotExist."
++    ),
++    id="mail.W001",
++)
++
++
++@register(Tags.mail)
++def check_default_mailer_is_configured(app_configs, **kwargs):
++    # RemovedInDjango70Warning: change to:
++    #   mailers = settings.MAILERS
++    mailers = getattr(settings, "MAILERS", None)
++    # An empty MAILERS disables email sending, so don't warn about it.
++    if mailers and DEFAULT_MAILER_ALIAS not in mailers:
++        return [W001]
++    return []
+diff --git a/django/core/checks/registry.py b/django/core/checks/registry.py
+index 257dadac41..32657ce12c 100644
+--- a/django/core/checks/registry.py
++++ b/django/core/checks/registry.py
+@@ -17,6 +17,7 @@ class Tags:
+     compatibility = "compatibility"
+     database = "database"
+     files = "files"
++    mail = "mail"
+     models = "models"
+     security = "security"
+     signals = "signals"
+diff --git a/docs/ref/checks.txt b/docs/ref/checks.txt
+index 4627367823..b7a27c80c5 100644
+--- a/docs/ref/checks.txt
++++ b/docs/ref/checks.txt
+@@ -84,6 +84,7 @@ Django's system checks are organized using the following tags:
+   or if you specify configured database aliases using the ``--database`` option
+   when calling the :djadmin:`check` command.
+ * ``files``: Checks files related configuration.
++* ``mail``: Checks email related configuration.
+ * ``models``: Checks of model, field, and manager definitions.
+ * ``security``: Checks security related configuration.
+ * ``signals``: Checks on signal declarations and handler registrations.
+@@ -159,6 +160,14 @@ The following checks verify your setup for :doc:`/topics/files`:
+ * **files.E001**: The :setting:`FILE_UPLOAD_TEMP_DIR` setting refers to the
+   nonexistent directory ``<path>``.
+ 
++Mail
++----
++
++The following checks verify your :setting:`MAILERS` configuration:
++
++* **mail.W001**: You have not defined a ``'default'`` mailer in your
++  :setting:`MAILERS` setting.
++
+ Model fields
+ ------------
+ 
+diff --git a/docs/ref/settings.txt b/docs/ref/settings.txt
+index 31762338b9..8fb13f1ca4 100644
+--- a/docs/ref/settings.txt
++++ b/docs/ref/settings.txt
+@@ -2187,8 +2187,10 @@ Example::
+     }
+ 
+ If you plan to send email through Django, configuring at least a ``"default"``
+-mailer is recommended. Any number of additional mailers may also be specified.
+-Depending on which backend is used, other options may be required.
++mailer is recommended. A system check warns if ``MAILERS`` defines other
++mailers but not a ``"default"`` one. Any number of additional mailers may also
++be specified. Depending on which backend is used, other options may be
++required.
+ 
+ Setting ``MAILERS`` to an empty dictionary (``{}``) disables email sending and
+ any attempt to send mail will raise ``MailerDoesNotExist``.

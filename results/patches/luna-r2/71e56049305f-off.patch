@@ -1,0 +1,88 @@
+diff --git a/doc/en/deprecations.rst b/doc/en/deprecations.rst
+index 328411a9f..2e67da731 100644
+--- a/doc/en/deprecations.rst
++++ b/doc/en/deprecations.rst
+@@ -14,6 +14,18 @@ Deprecated Features
+ Below is a complete list of all pytest features which are considered deprecated. Using those features will issue
+ :class:`~pytest.PytestWarning` or subclasses, which can be filtered using :ref:`standard warning filters <warnings>`.
+ 
++.. _toml-verbosity-string:
++
++Numeric strings for verbosity options in TOML
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++.. deprecated:: 9.2
++
++Numeric string values for ``verbosity_assertions`` and ``verbosity_test_cases``
++in TOML configuration are deprecated. Use integer values instead. The ``"auto"``
++value remains supported. Numeric strings in ini-style configuration are unaffected.
++
++
+ .. _terminalreporter-write-line-bytes:
+ 
+ Passing ``bytes`` to ``TerminalReporter.write_line()``
+diff --git a/src/_pytest/config/__init__.py b/src/_pytest/config/__init__.py
+index 6aada463e..9055ce1a6 100644
+--- a/src/_pytest/config/__init__.py
++++ b/src/_pytest/config/__init__.py
+@@ -1261,6 +1261,7 @@ class Config:
+         self.trace = self.pluginmanager.trace.root.get("config")
+         self.hook = self.pluginmanager.hook
+         self._inicache: dict[str, Any] = {}
++        self._warned_verbosity_strings: set[str] = set()
+         self._inicfg: ConfigDict = {}
+         self._cleanup_stack = contextlib.ExitStack()
+         self.pluginmanager.register(self, "pytestconfig")
+@@ -2271,12 +2272,23 @@ class Config:
+         if isinstance(level, int):
+             return level
+         try:
+-            return int(level)
++            int_level = int(level)
+         except ValueError:
+             raise UsageError(
+                 f"{self.inipath}: config option '{ini_name}' expects an int "
+                 f"or 'auto', got {level!r}"
+             ) from None
++        # A numeric str only gets here from TOML: in ini mode the int member
++        # of the option type already converted it.
++        if ini_name not in self._warned_verbosity_strings:
++            self._warned_verbosity_strings.add(ini_name)
++            self.issue_config_time_warning(
++                _pytest.deprecated.TOML_VERBOSITY_STRING.format(
++                    name=ini_name, value=level
++                ),
++                stacklevel=2,
++            )
++        return int_level
+ 
+     @staticmethod
+     def _verbosity_ini_name(verbosity_type: str) -> str:
+@@ -2296,8 +2308,8 @@ class Config:
+         parser.addini(
+             Config._verbosity_ini_name(verbosity_type),
+             help=help,
+-            # str rather than Literal["auto"]: numeric strings stay accepted
+-            # in TOML for backward compatibility, see get_verbosity.
++            # str rather than Literal["auto"]: numeric strings in TOML are
++            # deprecated but still accepted, see get_verbosity.
+             type=int | str,
+             default=Config._VERBOSITY_INI_DEFAULT,
+         )
+diff --git a/src/_pytest/deprecated.py b/src/_pytest/deprecated.py
+index 98b7e112b..d1978b123 100644
+--- a/src/_pytest/deprecated.py
++++ b/src/_pytest/deprecated.py
+@@ -114,6 +114,12 @@ INI_STRING_TYPE_NON_STR_VALUE = PytestRemovedIn10Warning(
+     '(e.g. type="args") instead of relying on the implicit string default.'
+ )
+ 
++TOML_VERBOSITY_STRING = UnformattedWarning(
++    PytestRemovedIn10Warning,
++    "Config option '{name}' with a numeric string value {value!r} is deprecated. "
++    "Use an integer value instead.",
++)
++
+ # You want to make some `__init__` or function "private".
+ #
+ #   def my_private_function(some, args):

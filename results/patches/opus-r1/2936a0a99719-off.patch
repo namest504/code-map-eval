@@ -1,0 +1,54 @@
+diff --git a/django/contrib/admin/utils.py b/django/contrib/admin/utils.py
+index 34f53a4df2..38aa98b6bd 100644
+--- a/django/contrib/admin/utils.py
++++ b/django/contrib/admin/utils.py
+@@ -372,7 +372,7 @@ def label_for_field(name, model, model_admin=None, return_attr=False, form=None)
+     except FieldDoesNotExist:
+         if name == "__str__":
+             label = str(model._meta.verbose_name)
+-            attr = str
++            attr = model.__str__
+         else:
+             if callable(name):
+                 attr = name
+diff --git a/docs/ref/contrib/admin/index.txt b/docs/ref/contrib/admin/index.txt
+index 0243c2b980..2e71dd1788 100644
+--- a/docs/ref/contrib/admin/index.txt
++++ b/docs/ref/contrib/admin/index.txt
+@@ -807,6 +807,21 @@ subclass::
+               def full_name(self):
+                   return self.first_name + " " + self.last_name
+ 
++      The ``ordering`` argument can also be used on a model's ``__str__()``
++      method to make the ``"__str__"`` column sortable::
++
++          class Person(models.Model):
++              first_name = models.CharField(max_length=50)
++              last_name = models.CharField(max_length=50)
++
++              @admin.display(ordering="last_name")
++              def __str__(self):
++                  return self.first_name + " " + self.last_name
++
++
++          class PersonAdmin(admin.ModelAdmin):
++              list_display = ["__str__"]
++
+     * Elements of ``list_display`` can also be properties
+       ::
+ 
+diff --git a/docs/releases/6.2.txt b/docs/releases/6.2.txt
+index d04c8a3be4..db827d0546 100644
+--- a/docs/releases/6.2.txt
++++ b/docs/releases/6.2.txt
+@@ -37,7 +37,9 @@ Minor features
+ :mod:`django.contrib.admin`
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 
+-* ...
++* The ``"__str__"`` column in :attr:`.ModelAdmin.list_display` can now be
++  sorted by using the :func:`~django.contrib.admin.display` decorator's
++  ``ordering`` argument on the model's ``__str__()`` method.
+ 
+ :mod:`django.contrib.admindocs`
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
