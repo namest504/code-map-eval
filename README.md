@@ -1,5 +1,7 @@
 # code-map-eval
 
+English: [README.en.md](README.en.md)
+
 코딩 에이전트가 파일을 고칠 때마다 "같이 봐야 할 파일"을 알려 주는 훅을 만들었습니다. 실제 에이전트로 재 보니 과제 성공률은 오르지 않았고, 토큰은 2~6% 더 들었습니다. 이 저장소에는 그 훅과 측정 도구, 실행 결과가 들어 있습니다.
 
 ## 훅이 하는 일
@@ -92,7 +94,7 @@ Opus는 Claude Code에서 `--model opus`로, Sonnet과 Luna는 omp에서 `clipro
 - 채점을 샌드박스 안에서 하도록 바꾼 뒤, Django 과제 하나는 원래 커밋에서 통과하는 테스트가 297개에서 272개로 줄었습니다. 이유는 확인하지 않았습니다.
 - 보안 수정 과제 하나는 Sonnet과 Luna 실험을 준비할 때 뺐습니다. Opus 실험에서 이 과제는 네 번 모두 실패였고, 위 표의 Opus 숫자에서도 뺐습니다.
 - 실험 때 훅 스크립트는 `~/.claude/hooks/`에 있었습니다. 이 저장소로 옮기면서 알림 마지막 줄의 경로가 길어져서, 600자 안에 들어가는 파일이 하나쯤 줄 수 있습니다.
-- 에이전트와 주고받은 전체 기록은 넣지 않았습니다. 용량이 크고 제 컴퓨터의 설정이 섞여 있어서입니다. 알림 문구만 뽑아서 `results/hook-messages.jsonl`에 넣었습니다.
+- 에이전트와 주고받은 전체 기록은 넣지 않았고, 따로 보관하지도 않았습니다. 용량이 크고 제 컴퓨터의 설정이 섞여 있어서입니다. 알림 문구만 뽑아서 `results/hook-messages.jsonl`에 넣었습니다.
 
 ## 직접 돌려 보기
 
@@ -131,4 +133,6 @@ Claude Code로 돌리는 경로는 Opus 실험 뒤에 격리 방식으로 고쳤
 - `results/hook-messages.jsonl`: Sonnet과 Luna에서 에이전트가 받은 알림
 - `setup.sh`, `requirements/`: 실행 환경
 
-`cases.json`과 `results/patches/`에는 Django, Werkzeug, pytest, SymPy의 코드 일부가 들어 있습니다. 그 부분은 각 프로젝트의 라이선스를 따릅니다.
+## 라이선스
+
+이 저장소의 코드는 MIT 라이선스입니다. `cases.json`과 `results/patches/`에는 Django, Werkzeug, pytest, SymPy의 코드 일부가 들어 있습니다. 그 부분은 각 프로젝트의 라이선스를 따릅니다. 라이선스 원문은 `third_party_licenses/`에 있습니다.
